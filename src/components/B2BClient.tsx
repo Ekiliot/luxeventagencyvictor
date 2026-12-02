@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, ArrowRight, X, Loader2, CheckCircle2, Building2 } from 'lucide-react';
+import { Check, ArrowRight, X, Loader2, CheckCircle2 } from 'lucide-react';
 import { B2BItem } from '@/lib/types';
 import { formatPrice } from '@/lib/formatPrice';
 import styles from './B2BClient.module.css';
@@ -261,30 +261,6 @@ export function B2BClient({ items, lang }: B2BClientProps) {
           );
         })}
       </div>
-
-      {/* Bottom Direct B2B CTA */}
-      <motion.div
-        className={styles.bottomBanner}
-        initial={{ opacity: 0, y: 24 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: '-50px' }}
-        transition={{ duration: 0.65 }}
-      >
-        <div className={styles.bannerIcon}>
-          <Building2 size={28} strokeWidth={1.3} />
-        </div>
-        <h2 className={styles.bannerTitle}>{ui.generalCtaTitle}</h2>
-        <p className={styles.bannerSub}>{ui.generalCtaSub}</p>
-        <button
-          type="button"
-          onClick={() => openInquiry(null)}
-          className={styles.inquireBtn}
-          style={{ margin: '0 auto' }}
-        >
-          <span>{ui.generalCtaBtn}</span>
-          <ArrowRight size={15} />
-        </button>
-      </motion.div>
 
       {/* B2B Proposal Modal */}
       <AnimatePresence>
