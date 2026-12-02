@@ -96,6 +96,28 @@ create table if not exists public.portfolio_items (
   created_at timestamptz default now()
 );
 
+-- 7. Таблица B2B предложений и публикаций для бизнеса
+create table if not exists public.b2b_items (
+  id text primary key,
+  title_ru text not null,
+  title_ro text,
+  title_en text,
+  subtitle_ru text,
+  subtitle_ro text,
+  subtitle_en text,
+  description_ru text not null,
+  description_ro text,
+  description_en text,
+  features jsonb default '[]'::jsonb,
+  price text,
+  currency text default 'EUR' check (currency in ('EUR', 'MDL')),
+  price_from boolean default true,
+  image text, -- Необязательное фото (Base64 или URL)
+  order_index int default 0,
+  active boolean default true,
+  created_at timestamptz default now()
+);
+
 -- =========================================================================
 -- МИГРАЦИЯ ДЛЯ УЖЕ СУЩЕСТВУЮЩИХ ТАБЛИЦ (безопасное добавление новых колонок)
 -- =========================================================================
@@ -134,6 +156,7 @@ alter table public.catalog_items enable row level security;
 alter table public.analytics_visits enable row level security;
 alter table public.clients enable row level security;
 alter table public.portfolio_items enable row level security;
+alter table public.b2b_items enable row level security;
 
 -- Политики доступа (идемпотентное пересоздание)
 drop policy if exists "Allow all operations for anon" on public.leads;
@@ -142,6 +165,7 @@ drop policy if exists "Allow all operations for anon" on public.catalog_items;
 drop policy if exists "Allow all operations for anon" on public.analytics_visits;
 drop policy if exists "Allow all operations for anon" on public.clients;
 drop policy if exists "Allow all operations for anon" on public.portfolio_items;
+drop policy if exists "Allow all operations for anon" on public.b2b_items;
 
 create policy "Allow all operations for anon" on public.leads for all using (true) with check (true);
 create policy "Allow all operations for anon" on public.categories for all using (true) with check (true);
@@ -149,6 +173,7 @@ create policy "Allow all operations for anon" on public.catalog_items for all us
 create policy "Allow all operations for anon" on public.analytics_visits for all using (true) with check (true);
 create policy "Allow all operations for anon" on public.clients for all using (true) with check (true);
 create policy "Allow all operations for anon" on public.portfolio_items for all using (true) with check (true);
+create policy "Allow all operations for anon" on public.b2b_items for all using (true) with check (true);
 
 -- Первоначальные работы в портфолио
 insert into public.portfolio_items (id, title_ru, title_ro, title_en, category_ru, category_ro, category_en, image, order_index, active)
@@ -158,6 +183,68 @@ values
   ('birthdays', 'Дни Рождения', 'Zile de Naștere', 'Birthdays', 'Частные события', 'Privat', 'Private', 'https://optim.tildacdn.com/tild3961-6363-4562-b862-356434613264/-/resize/824x/-/format/webp/DSC07101.jpg.webp', 3, true),
   ('decor', 'Эксклюзивный Декор', 'Decor Exclusivist', 'Exclusive Decor', 'Декор', 'Decor', 'Decor', 'https://img.freepik.com/free-photo/pink-chrysanthemums-hang-threads-from-ceiling-dinner-hall_1304-3325.jpg?semt=ais_related_payload_trends&w=740&q=80', 4, true),
   ('photozones', 'Эффектные Фотозоны', 'Foto-zone Spectaculoase', 'Spectacular Photo Zones', 'Инсталляции', 'Instalații', 'Installations', 'https://solaair.ru/upload/iblock/93b/i0dm3pdols5q3paylyrd4hmulhirxm82.JPG', 5, true)
+on conflict (id) do nothing;
+
+-- Первоначальные публикации для раздела B2B
+insert into public.b2b_items (id, title_ru, title_ro, title_en, subtitle_ru, subtitle_ro, subtitle_en, description_ru, description_ro, description_en, features, price, currency, price_from, image, order_index, active)
+values
+  (
+    'b2b_corporate',
+    'Корпоративные события и презентации брендов',
+    'Evenimente corporative și lansări de brand',
+    'Corporate Events & Brand Launches',
+    'Corporate & PR',
+    'Corporate & PR',
+    'Corporate & PR',
+    'Разрабатываем и реализуем брендированные фотозоны, сценографию, свет и комплексное оформление для конференций, открытий магазинов, юбилеев компаний и клиентских вечеров.',
+    'Proiectăm și realizăm fotozone personalizate cu logo, scenografie, lumini și decor complet pentru conferințe, inaugurări, aniversări de companie și seri VIP.',
+    'Bespoke branded photozones, stage design, architectural lighting, and turnkey styling for conferences, store openings, company anniversaries, and VIP galas.',
+    '[{"ru":"Официальный договор и полный пакет закрывающих документов","ro":"Contract oficial și pachet complet de documente fiscale","en":"Official B2B contract and full invoicing documentation"},{"ru":"Интеграция логотипа, фирменных цветов и 3D-визуализация","ro":"Integrare logo, culori de brand și randare 3D prealabilă","en":"Custom logo integration, brand palette & 3D mockup"},{"ru":"Ночной монтаж и демонтаж без остановки работы локации","ro":"Montare și demontare nocturnă fără întreruperea activității","en":"Overnight installation & teardown with zero downtime"}]'::jsonb,
+    '450',
+    'EUR',
+    true,
+    '/events.png',
+    1,
+    true
+  ),
+  (
+    'b2b_horeca',
+    'Сезонное оформление ресторанов, отелей и витрин',
+    'Decor sezonier pentru restaurante, hoteluri și vitrine',
+    'Seasonal Styling for Restaurants, Hotels & Retail',
+    'HoReCa & Retail',
+    'HoReCa & Retail',
+    'HoReCa & Retail',
+    'Создаём вирусные входные группы, новогодний и весенний декор фасадов, террас и залов, которые привлекают гостей и генерируют органический охват в Instagram и TikTok.',
+    'Creăm intrări spectaculoase, decor de Crăciun și de primăvară pentru fațade, terase și săli, care atrag oaspeți și generează conținut viral pe Instagram și TikTok.',
+    'Statement entrance installations, holiday and seasonal facade & interior styling engineered to attract foot traffic and organic social media reach.',
+    '[{"ru":"Износостойкие материалы для улицы и интерьера","ro":"Materiale rezistente la intemperii pentru exterior și interior","en":"Weather-resistant commercial-grade materials"},{"ru":"Обслуживание и обновление композиций в течение сезона","ro":"Întreținere și reîmprospătare pe tot parcursul sezonului","en":"Ongoing maintenance throughout the season"},{"ru":"Абонентское сотрудничество со скидкой до 20%","ro":"Abonament anual cu reducere de până la 20%","en":"Annual retainer packages with up to 20% savings"}]'::jsonb,
+    '600',
+    'EUR',
+    true,
+    '/decor.png',
+    2,
+    true
+  ),
+  (
+    'b2b_partners',
+    'Партнёрская программа для залов, ведущих и агентств',
+    'Program de parteneriat pentru săli, prezentatori și agenții',
+    'Partnership Program for Venues & Event Planners',
+    'Партнёрство B2B',
+    'Parteneriat B2B',
+    'B2B Partnership',
+    'Приглашаем к постоянному сотрудничеству банкетные залы, свадебных организаторов, ведущих и фотографов. Прозрачные агентские условия, приоритетное бронирование дат и безупречная пунктуальность.',
+    'Invităm la colaborare sălile de banchet, organizatorii de evenimente, prezentatorii și fotografii. Comision transparent pentru parteneri, prioritate la rezervarea datelor și punctualitate impecabilă.',
+    'We partner with banquet venues, event planners, hosts, and photographers—offering transparent partner commissions, priority date holds, and flawless execution.',
+    '[{"ru":"Гарантированное агентское вознаграждение за рекомендацию","ro":"Comision garantat pentru fiecare recomandare confirmată","en":"Guaranteed partner referral commission"},{"ru":"Готовый каталог без наших контактов (White-label презентация)","ro":"Catalog White-label pentru prezentare către clienții dvs.","en":"White-label lookbook ready to share with your clients"},{"ru":"Персональный проектный менеджер 24/7","ro":"Manager de proiect dedicat 24/7","en":"Dedicated 24/7 account manager"}]'::jsonb,
+    null,
+    'EUR',
+    true,
+    '/planning.png',
+    3,
+    true
+  )
 on conflict (id) do nothing;
 
 -- Первоначальные категории

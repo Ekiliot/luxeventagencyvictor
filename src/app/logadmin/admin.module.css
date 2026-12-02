@@ -1447,6 +1447,54 @@
   border-color: #e5c365;
 }
 
+.aiTranslateBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 0.95rem;
+  margin-bottom: 1.15rem;
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(168, 85, 247, 0.12) 0%, rgba(59, 130, 246, 0.1) 100%);
+  border: 1px solid rgba(168, 85, 247, 0.28);
+}
+
+.aiTranslateHint {
+  font-size: 0.76rem;
+  color: #cbd5e1;
+  line-height: 1.4;
+  flex: 1;
+  min-width: 180px;
+}
+
+.aiTranslateBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.48rem 0.92rem;
+  border-radius: 9px;
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  background: linear-gradient(135deg, #9333ea 0%, #4f46e5 100%);
+  color: #ffffff;
+  font-size: 0.79rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(147, 51, 234, 0.3);
+  transition: all 0.18s ease;
+}
+
+.aiTranslateBtn:hover:not(:disabled) {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(147, 51, 234, 0.42);
+}
+
+.aiTranslateBtn:disabled {
+  opacity: 0.6;
+}
+
 .priceToggleCard {
   display: flex;
   align-items: center;

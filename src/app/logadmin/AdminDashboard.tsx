@@ -43,6 +43,9 @@ import {
   Database,
   ArrowUp,
   ArrowDown,
+  Sparkles,
+  Building2,
+  Loader2,
 } from 'lucide-react';
 import {
   Currency,
@@ -52,6 +55,8 @@ import {
   CatalogCategory,
   CatalogItem,
   PortfolioItem,
+  B2BItem,
+  LocalizedString,
   AnalyticsData,
   ClientDossier,
 } from '@/lib/types';
@@ -70,7 +75,7 @@ interface AdminDashboardProps {
   onLangChange: (l: AdminLang) => void;
 }
 
-type AdminTab = 'dashboard' | 'leads' | 'clients' | 'catalog' | 'portfolio' | 'analytics';
+type AdminTab = 'dashboard' | 'leads' | 'clients' | 'catalog' | 'portfolio' | 'b2b' | 'analytics';
 type ClientSort = 'newest' | 'eventDate' | 'budget';
 
 interface ToastMsg {
@@ -123,9 +128,11 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const [clients, setClients] = useState<ClientDossier[]>([]);
   const [catalog, setCatalog] = useState<CatalogData>({ categories: [], items: [] });
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
+  const [b2bItems, setB2bItems] = useState<B2BItem[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isTranslating, setIsTranslating] = useState(false);
 
   // Dashboard report currency & EUR -> MDL exchange rate
   const [reportCurrency, setReportCurrency] = useState<Currency>('EUR');
@@ -157,7 +164,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
 
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<Partial<CatalogItem> | null>(null);
-  const [featuresInput, setFeaturesInput] = useState('');
+  const [itemFeaturesDraft, setItemFeaturesDraft] = useState({ ru: '', ro: '', en: '' });
   const [itemDragActive, setItemDragActive] = useState(false);
 
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
@@ -168,6 +175,11 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const [portfolioModalOpen, setPortfolioModalOpen] = useState(false);
   const [editingPortfolio, setEditingPortfolio] = useState<Partial<PortfolioItem> | null>(null);
   const [portDragActive, setPortDragActive] = useState(false);
+
+  const [b2bModalOpen, setB2bModalOpen] = useState(false);
+  const [editingB2B, setEditingB2B] = useState<Partial<B2BItem> | null>(null);
+  const [b2bFeaturesDraft, setB2bFeaturesDraft] = useState({ ru: '', ro: '', en: '' });
+  const [b2bDragActive, setB2bDragActive] = useState(false);
 
   const t = adminDict[lang] || adminDict.ru;
   const dateLocale = lang === 'ro' ? 'ro-RO' : 'ru-RU';
@@ -193,11 +205,12 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
         else if (categoryModalOpen) setCategoryModalOpen(false);
         else if (clientModalOpen) setClientModalOpen(false);
         else if (portfolioModalOpen) setPortfolioModalOpen(false);
+        else if (b2bModalOpen) setB2bModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmState, itemModalOpen, categoryModalOpen, clientModalOpen, portfolioModalOpen]);
+  }, [confirmState, itemModalOpen, categoryModalOpen, clientModalOpen, portfolioModalOpen, b2bModalOpen]);
 
   useEffect(() => {
     const savedRate = localStorage.getItem('luxe_eur_mdl_rate');
@@ -251,11 +264,12 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const fetchData = async () => {
     setIsLoading(true);
     try {
-      const [leadsRes, clientsRes, catRes, portRes, analyticsRes] = await Promise.all([
+      const [leadsRes, clientsRes, catRes, portRes, b2bRes, analyticsRes] = await Promise.all([
         fetch('/api/admin/leads'),
         fetch('/api/admin/clients'),
         fetch('/api/admin/catalog'),
         fetch('/api/admin/portfolio'),
+        fetch('/api/admin/b2b'),
         fetch('/api/admin/analytics'),
       ]);
 
@@ -274,6 +288,10 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       if (portRes.ok) {
         const data = await portRes.json();
         setPortfolio(data.items || []);
+      }
+      if (b2bRes.ok) {
+        const data = await b2bRes.json();
+        setB2bItems(data.items || []);
       }
       if (analyticsRes.ok) {
         const data = await analyticsRes.json();
@@ -634,6 +652,63 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     showToast(t.toasts.csvExported);
   };
 
+  // --- AI / GOOGLE AUTO-TRANSLATION HELPER ---
+  const autoTranslateFields = async (
+    fields: Record<string, { ru?: string; ro?: string; en?: string }>,
+    showFeedback = true
+  ): Promise<Record<string, LocalizedString> | null> => {
+    const hasAnyText = Object.values(fields).some(
+      (v) => (v?.ru || '').trim() || (v?.ro || '').trim() || (v?.en || '').trim()
+    );
+    if (!hasAnyText) {
+      if (showFeedback) showToast(t.translate.emptySource);
+      return null;
+    }
+
+    setIsTranslating(true);
+    try {
+      const res = await fetch('/api/admin/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields }),
+      });
+      if (!res.ok) throw new Error('Translate request failed');
+      const data = await res.json();
+      if (showFeedback) {
+        showToast(data.provider === 'none' ? t.translate.alreadyFilled : t.translate.done);
+      }
+      return data.translated || null;
+    } catch (err) {
+      console.error('Auto-translate error:', err);
+      if (showFeedback) showToast(t.translate.error);
+      return null;
+    } finally {
+      setIsTranslating(false);
+    }
+  };
+
+  const buildFeaturesArray = (draft: { ru: string; ro: string; en: string }): LocalizedString[] => {
+    const ruLines = draft.ru.split('\n').map((s) => s.trim());
+    const roLines = draft.ro.split('\n').map((s) => s.trim());
+    const enLines = draft.en.split('\n').map((s) => s.trim());
+    const maxLen = Math.max(ruLines.length, roLines.length, enLines.length);
+    const out: LocalizedString[] = [];
+    for (let i = 0; i < maxLen; i++) {
+      const r = ruLines[i] || '';
+      const ro = roLines[i] || '';
+      const en = enLines[i] || '';
+      const fallback = r || ro || en;
+      if (fallback) {
+        out.push({
+          ru: r || fallback,
+          ro: ro || fallback,
+          en: en || fallback,
+        });
+      }
+    }
+    return out;
+  };
+
   // --- CATALOG ACTIONS ---
   const openAddItemModal = () => {
     setEditingItem({
@@ -651,7 +726,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       active: true,
       order: (catalog.items?.length || 0) + 1,
     });
-    setFeaturesInput('');
+    setItemFeaturesDraft({ ru: '', ro: '', en: '' });
     setItemModalOpen(true);
   };
 
@@ -663,11 +738,39 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       currency: parsed.currency,
       priceFrom: parsed.priceFrom,
     });
-    const featStr = (item.features || [])
-      .map((f) => (typeof f === 'string' ? f : f[lang] || f.ru || f.ro || f.en))
-      .join('\n');
-    setFeaturesInput(featStr);
+    const feats = item.features || [];
+    setItemFeaturesDraft({
+      ru: feats.map((f) => (typeof f === 'string' ? f : f.ru || '')).join('\n'),
+      ro: feats.map((f) => (typeof f === 'string' ? f : f.ro || '')).join('\n'),
+      en: feats.map((f) => (typeof f === 'string' ? f : f.en || '')).join('\n'),
+    });
     setItemModalOpen(true);
+  };
+
+  const handleTranslateItemModal = async () => {
+    if (!editingItem) return;
+    const translated = await autoTranslateFields(
+      {
+        title: editingItem.title || { ru: '', ro: '', en: '' },
+        description: editingItem.description || { ru: '', ro: '', en: '' },
+        features: itemFeaturesDraft,
+      },
+      true
+    );
+    if (translated) {
+      setEditingItem((prev) =>
+        prev
+          ? {
+              ...prev,
+              title: translated.title || prev.title,
+              description: translated.description || prev.description,
+            }
+          : prev
+      );
+      if (translated.features) {
+        setItemFeaturesDraft(translated.features);
+      }
+    }
   };
 
   const handleToggleItemActive = async (item: CatalogItem) => {
@@ -696,14 +799,48 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     e.preventDefault();
     if (!editingItem) return;
 
-    const parsedFeatures = featuresInput
-      .split('\n')
-      .map((f) => f.trim())
-      .filter(Boolean)
-      .map((f) => ({ ru: f, ro: f, en: f }));
+    // Auto-translate any missing languages before saving
+    let finalTitle = editingItem.title || { ru: '', ro: '', en: '' };
+    let finalDesc = editingItem.description || { ru: '', ro: '', en: '' };
+    let finalFeatDraft = itemFeaturesDraft;
+
+    const needsAutoTranslate =
+      !finalTitle.ro?.trim() ||
+      !finalTitle.en?.trim() ||
+      !finalDesc.ro?.trim() ||
+      !finalDesc.en?.trim() ||
+      (finalFeatDraft.ru.trim() && (!finalFeatDraft.ro.trim() || !finalFeatDraft.en.trim()));
+
+    if (needsAutoTranslate) {
+      const tr = await autoTranslateFields(
+        {
+          title: finalTitle,
+          description: finalDesc,
+          features: finalFeatDraft,
+        },
+        false
+      );
+      if (tr) {
+        finalTitle = tr.title || finalTitle;
+        finalDesc = tr.description || finalDesc;
+        finalFeatDraft = tr.features || finalFeatDraft;
+      }
+    }
+
+    const parsedFeatures = buildFeaturesArray(finalFeatDraft);
 
     const itemPayload = {
       ...editingItem,
+      title: {
+        ru: finalTitle.ru || finalTitle.ro || finalTitle.en,
+        ro: finalTitle.ro || finalTitle.ru || finalTitle.en,
+        en: finalTitle.en || finalTitle.ru || finalTitle.ro,
+      },
+      description: {
+        ru: finalDesc.ru || finalDesc.ro || finalDesc.en,
+        ro: finalDesc.ro || finalDesc.ru || finalDesc.en,
+        en: finalDesc.en || finalDesc.ru || finalDesc.ro,
+      },
       currency: editingItem.currency === 'MDL' ? 'MDL' : 'EUR',
       priceFrom: Boolean(editingItem.priceFrom),
       features: parsedFeatures,
@@ -769,7 +906,13 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
 
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCatName.ru) return;
+    if (!newCatName.ru && !newCatName.ro && !newCatName.en) return;
+
+    let finalCat = newCatName;
+    if (!finalCat.ro.trim() || !finalCat.en.trim() || !finalCat.ru.trim()) {
+      const tr = await autoTranslateFields({ name: finalCat }, false);
+      if (tr?.name) finalCat = tr.name;
+    }
 
     try {
       const res = await fetch('/api/admin/catalog', {
@@ -779,9 +922,9 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
           type: 'category',
           data: {
             name: {
-              ru: newCatName.ru,
-              ro: newCatName.ro || newCatName.ru,
-              en: newCatName.en || newCatName.ru,
+              ru: finalCat.ru || finalCat.ro || finalCat.en,
+              ro: finalCat.ro || finalCat.ru || finalCat.en,
+              en: finalCat.en || finalCat.ru || finalCat.ro,
             },
             order: (catalog.categories?.length || 0) + 1,
           },
@@ -812,11 +955,17 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   };
 
   const handleSaveCategoryEdit = async (catId: string) => {
-    if (!editingCatDraft.ru.trim()) return;
+    if (!editingCatDraft.ru.trim() && !editingCatDraft.ro.trim()) return;
+    let draft = editingCatDraft;
+    if (!draft.ro.trim() || !draft.en.trim() || !draft.ru.trim()) {
+      const tr = await autoTranslateFields({ name: draft }, false);
+      if (tr?.name) draft = tr.name;
+    }
+    const base = draft.ru.trim() || draft.ro.trim() || draft.en.trim();
     const updatedName = {
-      ru: editingCatDraft.ru.trim(),
-      ro: editingCatDraft.ro.trim() || editingCatDraft.ru.trim(),
-      en: editingCatDraft.en.trim() || editingCatDraft.ru.trim(),
+      ru: draft.ru.trim() || base,
+      ro: draft.ro.trim() || base,
+      en: draft.en.trim() || base,
     };
     setCatalog((prev) => ({
       ...prev,
@@ -925,20 +1074,70 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     }
   };
 
+  const handleTranslatePortfolioModal = async () => {
+    if (!editingPortfolio) return;
+    const tr = await autoTranslateFields(
+      {
+        title: editingPortfolio.title || { ru: '', ro: '', en: '' },
+        category: editingPortfolio.category || { ru: '', ro: '', en: '' },
+      },
+      true
+    );
+    if (tr) {
+      setEditingPortfolio((prev) =>
+        prev
+          ? {
+              ...prev,
+              title: tr.title || prev.title,
+              category: tr.category || prev.category,
+            }
+          : prev
+      );
+    }
+  };
+
   const handleSavePortfolio = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingPortfolio || !editingPortfolio.title?.ru || !editingPortfolio.image) return;
+    if (!editingPortfolio || !editingPortfolio.image) return;
+    const hasTitle =
+      editingPortfolio.title?.ru?.trim() ||
+      editingPortfolio.title?.ro?.trim() ||
+      editingPortfolio.title?.en?.trim();
+    if (!hasTitle) return;
+
+    let finalTitle = editingPortfolio.title || { ru: '', ro: '', en: '' };
+    let finalCategory = editingPortfolio.category || { ru: '', ro: '', en: '' };
+
+    if (
+      !finalTitle.ro?.trim() ||
+      !finalTitle.en?.trim() ||
+      !finalTitle.ru?.trim() ||
+      !finalCategory.ro?.trim() ||
+      !finalCategory.en?.trim()
+    ) {
+      const tr = await autoTranslateFields(
+        { title: finalTitle, category: finalCategory },
+        false
+      );
+      if (tr) {
+        finalTitle = tr.title || finalTitle;
+        finalCategory = tr.category || finalCategory;
+      }
+    }
+
+    const baseTitle = finalTitle.ru || finalTitle.ro || finalTitle.en || '';
+    const baseCat = finalCategory.ru || finalCategory.ro || finalCategory.en || 'Портфолио';
 
     const payload = {
       title: {
-        ru: editingPortfolio.title.ru,
-        ro: editingPortfolio.title.ro || editingPortfolio.title.ru,
-        en: editingPortfolio.title.en || editingPortfolio.title.ru,
+        ru: finalTitle.ru || baseTitle,
+        ro: finalTitle.ro || baseTitle,
+        en: finalTitle.en || baseTitle,
       },
       category: {
-        ru: editingPortfolio.category?.ru || 'Портфолио',
-        ro: editingPortfolio.category?.ro || editingPortfolio.category?.ru || 'Portofoliu',
-        en: editingPortfolio.category?.en || editingPortfolio.category?.ru || 'Portfolio',
+        ru: finalCategory.ru || baseCat,
+        ro: finalCategory.ro || baseCat,
+        en: finalCategory.en || baseCat,
       },
       image: editingPortfolio.image,
       order: Number(editingPortfolio.order) || 0,
@@ -986,6 +1185,227 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
         showToast(t.toasts.portfolioDeleted);
       } catch (err) {
         console.error('Failed to delete portfolio item', err);
+      }
+    });
+  };
+
+  // --- B2B PUBLICATIONS ACTIONS ---
+  const openAddB2BModal = () => {
+    setEditingB2B({
+      title: { ru: '', ro: '', en: '' },
+      subtitle: { ru: 'B2B', ro: 'B2B', en: 'B2B' },
+      description: { ru: '', ro: '', en: '' },
+      price: '',
+      currency: 'EUR',
+      priceFrom: true,
+      image: '',
+      order: b2bItems.length + 1,
+      active: true,
+    });
+    setB2bFeaturesDraft({ ru: '', ro: '', en: '' });
+    setB2bModalOpen(true);
+  };
+
+  const openEditB2BModal = (item: B2BItem) => {
+    const parsed = parsePriceFields(item.price, item.currency, item.priceFrom);
+    setEditingB2B({
+      ...item,
+      price: item.price ? parsed.amount || item.price : '',
+      currency: parsed.currency,
+      priceFrom: typeof item.priceFrom === 'boolean' ? item.priceFrom : true,
+    });
+    const feats = item.features || [];
+    setB2bFeaturesDraft({
+      ru: feats.map((f) => (typeof f === 'string' ? f : f.ru || '')).join('\n'),
+      ro: feats.map((f) => (typeof f === 'string' ? f : f.ro || '')).join('\n'),
+      en: feats.map((f) => (typeof f === 'string' ? f : f.en || '')).join('\n'),
+    });
+    setB2bModalOpen(true);
+  };
+
+  const handleTranslateB2BModal = async () => {
+    if (!editingB2B) return;
+    const tr = await autoTranslateFields(
+      {
+        title: editingB2B.title || { ru: '', ro: '', en: '' },
+        subtitle: editingB2B.subtitle || { ru: '', ro: '', en: '' },
+        description: editingB2B.description || { ru: '', ro: '', en: '' },
+        features: b2bFeaturesDraft,
+      },
+      true
+    );
+    if (tr) {
+      setEditingB2B((prev) =>
+        prev
+          ? {
+              ...prev,
+              title: tr.title || prev.title,
+              subtitle: tr.subtitle || prev.subtitle,
+              description: tr.description || prev.description,
+            }
+          : prev
+      );
+      if (tr.features) setB2bFeaturesDraft(tr.features);
+    }
+  };
+
+  const handleToggleB2BActive = async (item: B2BItem) => {
+    const nextActive = item.active === false;
+    setB2bItems((prev) =>
+      prev.map((b) => (b.id === item.id ? { ...b, active: nextActive } : b))
+    );
+    try {
+      await fetch('/api/admin/b2b', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, updates: { active: nextActive } }),
+      });
+      showToast(t.toasts.visibilityUpdated);
+    } catch (err) {
+      console.error('Failed to toggle B2B visibility', err);
+    }
+  };
+
+  const handleMoveB2B = async (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= b2bItems.length) return;
+
+    const reordered = [...b2bItems];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIdx, 0, moved);
+
+    const withNewOrders = reordered.map((b, idx) => ({ ...b, order: idx + 1 }));
+    setB2bItems(withNewOrders);
+
+    try {
+      await Promise.all([
+        fetch('/api/admin/b2b', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: withNewOrders[index].id,
+            updates: { order: withNewOrders[index].order },
+          }),
+        }),
+        fetch('/api/admin/b2b', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: withNewOrders[targetIdx].id,
+            updates: { order: withNewOrders[targetIdx].order },
+          }),
+        }),
+      ]);
+      showToast(t.toasts.orderUpdated);
+    } catch (err) {
+      console.error('Failed to reorder B2B items', err);
+    }
+  };
+
+  const handleSaveB2B = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingB2B) return;
+
+    let finalTitle = editingB2B.title || { ru: '', ro: '', en: '' };
+    let finalSubtitle = editingB2B.subtitle || { ru: '', ro: '', en: '' };
+    let finalDesc = editingB2B.description || { ru: '', ro: '', en: '' };
+    let finalFeatDraft = b2bFeaturesDraft;
+
+    const needsTranslate =
+      !finalTitle.ro?.trim() ||
+      !finalTitle.en?.trim() ||
+      !finalDesc.ro?.trim() ||
+      !finalDesc.en?.trim() ||
+      (finalFeatDraft.ru.trim() && (!finalFeatDraft.ro.trim() || !finalFeatDraft.en.trim()));
+
+    if (needsTranslate) {
+      const tr = await autoTranslateFields(
+        {
+          title: finalTitle,
+          subtitle: finalSubtitle,
+          description: finalDesc,
+          features: finalFeatDraft,
+        },
+        false
+      );
+      if (tr) {
+        finalTitle = tr.title || finalTitle;
+        finalSubtitle = tr.subtitle || finalSubtitle;
+        finalDesc = tr.description || finalDesc;
+        finalFeatDraft = tr.features || finalFeatDraft;
+      }
+    }
+
+    const baseTitle = finalTitle.ru || finalTitle.ro || finalTitle.en || '';
+    const baseSub = finalSubtitle.ru || finalSubtitle.ro || finalSubtitle.en || '';
+    const baseDesc = finalDesc.ru || finalDesc.ro || finalDesc.en || '';
+
+    const payload = {
+      title: {
+        ru: finalTitle.ru || baseTitle,
+        ro: finalTitle.ro || baseTitle,
+        en: finalTitle.en || baseTitle,
+      },
+      subtitle: {
+        ru: finalSubtitle.ru || baseSub,
+        ro: finalSubtitle.ro || baseSub,
+        en: finalSubtitle.en || baseSub,
+      },
+      description: {
+        ru: finalDesc.ru || baseDesc,
+        ro: finalDesc.ro || baseDesc,
+        en: finalDesc.en || baseDesc,
+      },
+      features: buildFeaturesArray(finalFeatDraft),
+      price: editingB2B.price || '',
+      currency: editingB2B.currency === 'MDL' ? 'MDL' : 'EUR',
+      priceFrom: Boolean(editingB2B.priceFrom),
+      image: editingB2B.image || '',
+      order: Number(editingB2B.order) || 1,
+      active: editingB2B.active !== false,
+    };
+
+    try {
+      if (editingB2B.id) {
+        const res = await fetch('/api/admin/b2b', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: editingB2B.id, updates: payload }),
+        });
+        if (res.ok) {
+          const { item } = await res.json();
+          setB2bItems((prev) =>
+            prev.map((b) => (b.id === item.id ? item : b)).sort((a, b) => a.order - b.order)
+          );
+          showToast(t.b2b.savedToast);
+        }
+      } else {
+        const res = await fetch('/api/admin/b2b', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          const { item } = await res.json();
+          setB2bItems((prev) => [...prev, item].sort((a, b) => a.order - b.order));
+          showToast(t.b2b.savedToast);
+        }
+      }
+      setB2bModalOpen(false);
+      setEditingB2B(null);
+    } catch (err) {
+      console.error('Failed to save B2B item', err);
+    }
+  };
+
+  const handleDeleteB2B = (id: string) => {
+    askConfirm(t.b2b.confirmDelete, async () => {
+      setB2bItems((prev) => prev.filter((b) => b.id !== id));
+      try {
+        await fetch(`/api/admin/b2b?id=${id}`, { method: 'DELETE' });
+        showToast(t.b2b.deletedToast);
+      } catch (err) {
+        console.error('Failed to delete B2B item', err);
       }
     });
   };
@@ -1159,6 +1579,14 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
               <ImageIcon size={17} />
               <span>{t.tabs.portfolio}</span>
               <span className={styles.badgePillMuted}>{portfolio.length}</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('b2b')}
+              className={`${styles.sidebarBtn} ${activeTab === 'b2b' ? styles.sidebarBtnActive : ''}`}
+            >
+              <Building2 size={17} />
+              <span>{t.tabs.b2b}</span>
+              <span className={styles.badgePillMuted}>{b2bItems.length}</span>
             </button>
           </div>
         </nav>
@@ -2712,6 +3140,163 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
             </div>
           )}
 
+          {/* TAB 4.5: B2B PUBLICATIONS MANAGEMENT */}
+          {activeTab === 'b2b' && (
+            <div>
+              <div className={styles.pageHeader}>
+                <div>
+                  <h2 className={styles.pageTitle}>{t.b2b.title}</h2>
+                  <p className={styles.pageSubtitle}>{t.b2b.desc}</p>
+                </div>
+
+                <button onClick={openAddB2BModal} className={styles.primaryBtn}>
+                  <Plus size={16} />
+                  <span>{t.b2b.addBtn}</span>
+                </button>
+              </div>
+
+              {b2bItems.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '3.5rem 1rem', color: '#64748b' }}>
+                  <Building2 size={42} style={{ margin: '0 auto 0.9rem', opacity: 0.3 }} />
+                  <h3 style={{ color: '#cbd5e1', fontSize: '1.05rem' }}>{t.b2b.emptyTitle}</h3>
+                  <p style={{ marginTop: '0.35rem', fontSize: '0.85rem' }}>{t.b2b.emptyDesc}</p>
+                  <button
+                    onClick={openAddB2BModal}
+                    className={styles.primaryBtn}
+                    style={{ margin: '1.25rem auto 0' }}
+                  >
+                    <Plus size={16} />
+                    <span>{t.b2b.addBtn}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className={styles.catalogGrid}>
+                  {b2bItems.map((item, idx) => {
+                    const titleStr = getLoc(item.title);
+                    const subStr = getLoc(item.subtitle);
+                    const descStr = getLoc(item.description);
+                    const isHidden = item.active === false;
+                    const hasPrice = Boolean(item.price && String(item.price).trim());
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`${styles.catalogCard} ${isHidden ? styles.catalogCardHidden : ''}`}
+                      >
+                        {item.image && (
+                          <div className={styles.catalogThumb}>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={item.image}
+                              alt={titleStr}
+                              className={styles.catalogImg}
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).src = '/events.png';
+                              }}
+                            />
+                            <span
+                              style={{
+                                position: 'absolute',
+                                top: 10,
+                                left: 10,
+                                padding: '3px 8px',
+                                background: 'rgba(9,11,16,0.82)',
+                                color: '#ffffff',
+                                borderRadius: '6px',
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                              }}
+                            >
+                              #{idx + 1}
+                            </span>
+                            {isHidden && (
+                              <span
+                                style={{
+                                  position: 'absolute',
+                                  top: 10,
+                                  right: 10,
+                                  padding: '3px 7px',
+                                  background: 'rgba(239, 68, 68, 0.9)',
+                                  color: '#ffffff',
+                                  borderRadius: '6px',
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {t.catalog.hiddenBadge}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        <div className={styles.catalogBody}>
+                          {subStr && <span className={styles.catalogCategory}>{subStr}</span>}
+                          <h4 className={styles.catalogTitle}>{titleStr}</h4>
+                          <div className={styles.catalogPrice} style={{ fontSize: '1.05rem', color: '#e5c365' }}>
+                            {hasPrice
+                              ? formatPrice(
+                                  {
+                                    price: item.price!,
+                                    currency: item.currency,
+                                    priceFrom: item.priceFrom,
+                                  },
+                                  lang
+                                )
+                              : t.b2b.customTermsBadge}
+                          </div>
+                          <p className={styles.catalogDesc}>{descStr}</p>
+
+                          <div className={styles.catalogActions}>
+                            <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                              <button
+                                onClick={() => openEditB2BModal(item)}
+                                className={styles.actionBtn}
+                              >
+                                <Edit3 size={13} />
+                                <span>{t.catalog.editBtn}</span>
+                              </button>
+                              <button
+                                onClick={() => handleToggleB2BActive(item)}
+                                className={styles.iconBtnSmall}
+                                title={t.catalog.toggleVisibility}
+                              >
+                                {isHidden ? <EyeOff size={14} /> : <Eye size={14} />}
+                              </button>
+                              <button
+                                onClick={() => handleMoveB2B(idx, -1)}
+                                disabled={idx === 0}
+                                className={styles.iconBtnSmall}
+                                title={t.portfolio.moveUp}
+                              >
+                                <ArrowUp size={14} />
+                              </button>
+                              <button
+                                onClick={() => handleMoveB2B(idx, 1)}
+                                disabled={idx === b2bItems.length - 1}
+                                className={styles.iconBtnSmall}
+                                title={t.portfolio.moveDown}
+                              >
+                                <ArrowDown size={14} />
+                              </button>
+                            </div>
+
+                            <button
+                              onClick={() => handleDeleteB2B(item.id)}
+                              className={styles.deleteIconBtn}
+                              title={t.catalog.deleteBtn}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* TAB 5: ANALYTICS & VISITORS */}
           {activeTab === 'analytics' && analytics && (
             <div>
@@ -3020,6 +3605,14 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
         </button>
 
         <button
+          onClick={() => setActiveTab('b2b')}
+          className={`${styles.mobileNavBtn} ${activeTab === 'b2b' ? styles.activeMobileTab : ''}`}
+        >
+          <Building2 size={18} />
+          <span>B2B</span>
+        </button>
+
+        <button
           onClick={() => setActiveTab('analytics')}
           className={`${styles.mobileNavBtn} ${activeTab === 'analytics' ? styles.activeMobileTab : ''}`}
         >
@@ -3042,6 +3635,24 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
             </div>
 
             <form onSubmit={handleSaveItem}>
+              {/* Universal Auto-Translate Bar */}
+              <div className={styles.aiTranslateBar}>
+                <span className={styles.aiTranslateHint}>{t.translate.hint}</span>
+                <button
+                  type="button"
+                  disabled={isTranslating}
+                  onClick={handleTranslateItemModal}
+                  className={styles.aiTranslateBtn}
+                >
+                  {isTranslating ? (
+                    <Loader2 size={14} className={styles.spinIcon} />
+                  ) : (
+                    <Sparkles size={14} />
+                  )}
+                  <span>{isTranslating ? t.translate.translating : t.translate.btn}</span>
+                </button>
+              </div>
+
               <div className={styles.formField}>
                 <label className={styles.formLabel}>{t.catalog.categoryLabel}</label>
                 <select
@@ -3070,8 +3681,8 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                       ...editingItem,
                       title: {
                         ru: e.target.value,
-                        ro: editingItem.title?.ro || e.target.value,
-                        en: editingItem.title?.en || e.target.value,
+                        ro: editingItem.title?.ro || '',
+                        en: editingItem.title?.en || '',
                       },
                     })
                   }
@@ -3336,32 +3947,54 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                       ...editingItem,
                       description: {
                         ru: e.target.value,
-                        ro: editingItem.description?.ro || e.target.value,
-                        en: editingItem.description?.en || e.target.value,
+                        ro: editingItem.description?.ro || '',
+                        en: editingItem.description?.en || '',
                       },
                     })
                   }
                 />
               </div>
 
-              <div className={styles.formField}>
-                <label className={styles.formLabel}>{t.catalog.descRoLabel}</label>
-                <textarea
-                  rows={2}
-                  className={styles.formInput}
-                  placeholder={t.catalog.descRoPlaceholder}
-                  value={editingItem.description?.ro || ''}
-                  onChange={(e) =>
-                    setEditingItem({
-                      ...editingItem,
-                      description: {
-                        ru: editingItem.description?.ru || '',
-                        ro: e.target.value,
-                        en: editingItem.description?.en || '',
-                      },
-                    })
-                  }
-                />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.catalog.descRoLabel}</label>
+                  <textarea
+                    rows={2}
+                    className={styles.formInput}
+                    placeholder={t.catalog.descRoPlaceholder}
+                    value={editingItem.description?.ro || ''}
+                    onChange={(e) =>
+                      setEditingItem({
+                        ...editingItem,
+                        description: {
+                          ru: editingItem.description?.ru || '',
+                          ro: e.target.value,
+                          en: editingItem.description?.en || '',
+                        },
+                      })
+                    }
+                  />
+                </div>
+
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.catalog.descEnLabel}</label>
+                  <textarea
+                    rows={2}
+                    className={styles.formInput}
+                    placeholder={t.catalog.descEnPlaceholder}
+                    value={editingItem.description?.en || ''}
+                    onChange={(e) =>
+                      setEditingItem({
+                        ...editingItem,
+                        description: {
+                          ru: editingItem.description?.ru || '',
+                          ro: editingItem.description?.ro || '',
+                          en: e.target.value,
+                        },
+                      })
+                    }
+                  />
+                </div>
               </div>
 
               <div className={styles.formField}>
@@ -3370,9 +4003,36 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                   rows={3}
                   className={styles.formInput}
                   placeholder={t.catalog.featuresPlaceholder}
-                  value={featuresInput}
-                  onChange={(e) => setFeaturesInput(e.target.value)}
+                  value={itemFeaturesDraft.ru}
+                  onChange={(e) =>
+                    setItemFeaturesDraft({ ...itemFeaturesDraft, ru: e.target.value })
+                  }
                 />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.catalog.featuresRoLabel}</label>
+                  <textarea
+                    rows={3}
+                    className={styles.formInput}
+                    value={itemFeaturesDraft.ro}
+                    onChange={(e) =>
+                      setItemFeaturesDraft({ ...itemFeaturesDraft, ro: e.target.value })
+                    }
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.catalog.featuresEnLabel}</label>
+                  <textarea
+                    rows={3}
+                    className={styles.formInput}
+                    value={itemFeaturesDraft.en}
+                    onChange={(e) =>
+                      setItemFeaturesDraft({ ...itemFeaturesDraft, en: e.target.value })
+                    }
+                  />
+                </div>
               </div>
 
               <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.1rem' }}>
@@ -3441,7 +4101,29 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                           setEditingCatDraft({ ...editingCatDraft, ro: e.target.value })
                         }
                       />
-                      <div style={{ display: 'flex', gap: '0.45rem' }}>
+                      <input
+                        type="text"
+                        className={styles.formInput}
+                        placeholder="EN"
+                        value={editingCatDraft.en}
+                        onChange={(e) =>
+                          setEditingCatDraft({ ...editingCatDraft, en: e.target.value })
+                        }
+                      />
+                      <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          disabled={isTranslating}
+                          onClick={async () => {
+                            const tr = await autoTranslateFields({ name: editingCatDraft }, true);
+                            if (tr?.name) setEditingCatDraft(tr.name);
+                          }}
+                          className={styles.aiTranslateBtn}
+                          style={{ padding: '0.4rem 0.75rem', fontSize: '0.76rem' }}
+                        >
+                          <Sparkles size={13} />
+                          <span>{t.translate.btnShort}</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleSaveCategoryEdit(c.id)}
@@ -3495,9 +4177,36 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
             </div>
 
             <form onSubmit={handleAddCategory}>
-              <h4 style={{ fontSize: '0.85rem', fontWeight: 600, color: '#ffffff', marginBottom: '0.55rem' }}>
-                {t.catalog.addCatTitle}
-              </h4>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.5rem',
+                  marginBottom: '0.6rem',
+                }}
+              >
+                <h4 style={{ fontSize: '0.85rem', fontWeight: 600, color: '#ffffff' }}>
+                  {t.catalog.addCatTitle}
+                </h4>
+                <button
+                  type="button"
+                  disabled={isTranslating}
+                  onClick={async () => {
+                    const tr = await autoTranslateFields({ name: newCatName }, true);
+                    if (tr?.name) setNewCatName(tr.name);
+                  }}
+                  className={styles.aiTranslateBtn}
+                  style={{ padding: '0.35rem 0.7rem', fontSize: '0.74rem' }}
+                >
+                  {isTranslating ? (
+                    <Loader2 size={12} className={styles.spinIcon} />
+                  ) : (
+                    <Sparkles size={12} />
+                  )}
+                  <span>{t.translate.btnShort}</span>
+                </button>
+              </div>
               <div className={styles.formField}>
                 <input
                   type="text"
@@ -3555,6 +4264,24 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
             </div>
 
             <form onSubmit={handleSavePortfolio}>
+              {/* Universal Auto-Translate Bar */}
+              <div className={styles.aiTranslateBar}>
+                <span className={styles.aiTranslateHint}>{t.translate.hint}</span>
+                <button
+                  type="button"
+                  disabled={isTranslating}
+                  onClick={handleTranslatePortfolioModal}
+                  className={styles.aiTranslateBtn}
+                >
+                  {isTranslating ? (
+                    <Loader2 size={14} className={styles.spinIcon} />
+                  ) : (
+                    <Sparkles size={14} />
+                  )}
+                  <span>{isTranslating ? t.translate.translating : t.translate.btn}</span>
+                </button>
+              </div>
+
               <div className={styles.formField}>
                 <label className={styles.formLabel}>{t.portfolio.imageLabel}</label>
                 <label
@@ -3664,8 +4391,8 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                       ...editingPortfolio,
                       title: {
                         ru: e.target.value,
-                        ro: editingPortfolio.title?.ro || e.target.value,
-                        en: editingPortfolio.title?.en || e.target.value,
+                        ro: editingPortfolio.title?.ro || '',
+                        en: editingPortfolio.title?.en || '',
                       },
                     })
                   }
@@ -3726,8 +4453,8 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                       ...editingPortfolio,
                       category: {
                         ru: e.target.value,
-                        ro: editingPortfolio.category?.ro || e.target.value,
-                        en: editingPortfolio.category?.en || e.target.value,
+                        ro: editingPortfolio.category?.ro || '',
+                        en: editingPortfolio.category?.en || '',
                       },
                     })
                   }
@@ -3801,6 +4528,428 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                   className={styles.actionBtn}
                 >
                   {t.portfolio.cancelBtn}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADD / EDIT B2B PUBLICATION */}
+      {b2bModalOpen && editingB2B && (
+        <div className={styles.modalOverlay} onClick={() => setB2bModalOpen(false)}>
+          <div
+            className={styles.modalWindow}
+            style={{ maxWidth: '660px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <h3 className={styles.modalTitle}>
+                {editingB2B.id ? t.b2b.modalTitleEdit : t.b2b.modalTitleAdd}
+              </h3>
+              <button onClick={() => setB2bModalOpen(false)} className={styles.modalCloseBtn}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveB2B}>
+              {/* Universal Auto-Translate Bar */}
+              <div className={styles.aiTranslateBar}>
+                <span className={styles.aiTranslateHint}>{t.translate.hint}</span>
+                <button
+                  type="button"
+                  disabled={isTranslating}
+                  onClick={handleTranslateB2BModal}
+                  className={styles.aiTranslateBtn}
+                >
+                  {isTranslating ? (
+                    <Loader2 size={14} className={styles.spinIcon} />
+                  ) : (
+                    <Sparkles size={14} />
+                  )}
+                  <span>{isTranslating ? t.translate.translating : t.translate.btn}</span>
+                </button>
+              </div>
+
+              {/* Titles RU / RO / EN */}
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>{t.b2b.titleRu}</label>
+                <input
+                  type="text"
+                  required
+                  className={styles.formInput}
+                  placeholder={t.b2b.titleRuPlaceholder}
+                  value={editingB2B.title?.ru || ''}
+                  onChange={(e) =>
+                    setEditingB2B({
+                      ...editingB2B,
+                      title: {
+                        ru: e.target.value,
+                        ro: editingB2B.title?.ro || '',
+                        en: editingB2B.title?.en || '',
+                      },
+                    })
+                  }
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.b2b.titleRo}</label>
+                  <input
+                    type="text"
+                    className={styles.formInput}
+                    placeholder={t.b2b.titleRoPlaceholder}
+                    value={editingB2B.title?.ro || ''}
+                    onChange={(e) =>
+                      setEditingB2B({
+                        ...editingB2B,
+                        title: {
+                          ru: editingB2B.title?.ru || '',
+                          ro: e.target.value,
+                          en: editingB2B.title?.en || '',
+                        },
+                      })
+                    }
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.b2b.titleEn}</label>
+                  <input
+                    type="text"
+                    className={styles.formInput}
+                    placeholder={t.b2b.titleEnPlaceholder}
+                    value={editingB2B.title?.en || ''}
+                    onChange={(e) =>
+                      setEditingB2B({
+                        ...editingB2B,
+                        title: {
+                          ru: editingB2B.title?.ru || '',
+                          ro: editingB2B.title?.ro || '',
+                          en: e.target.value,
+                        },
+                      })
+                    }
+                  />
+                </div>
+              </div>
+
+              {/* Subtitles / Rubrics RU / RO / EN */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.7rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.b2b.subtitleRu}</label>
+                  <input
+                    type="text"
+                    className={styles.formInput}
+                    placeholder={t.b2b.subtitleRuPlaceholder}
+                    value={editingB2B.subtitle?.ru || ''}
+                    onChange={(e) =>
+                      setEditingB2B({
+                        ...editingB2B,
+                        subtitle: {
+                          ru: e.target.value,
+                          ro: editingB2B.subtitle?.ro || '',
+                          en: editingB2B.subtitle?.en || '',
+                        },
+                      })
+                    }
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.b2b.subtitleRo}</label>
+                  <input
+                    type="text"
+                    className={styles.formInput}
+                    value={editingB2B.subtitle?.ro || ''}
+                    onChange={(e) =>
+                      setEditingB2B({
+                        ...editingB2B,
+                        subtitle: {
+                          ru: editingB2B.subtitle?.ru || '',
+                          ro: e.target.value,
+                          en: editingB2B.subtitle?.en || '',
+                        },
+                      })
+                    }
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.b2b.subtitleEn}</label>
+                  <input
+                    type="text"
+                    className={styles.formInput}
+                    value={editingB2B.subtitle?.en || ''}
+                    onChange={(e) =>
+                      setEditingB2B({
+                        ...editingB2B,
+                        subtitle: {
+                          ru: editingB2B.subtitle?.ru || '',
+                          ro: editingB2B.subtitle?.ro || '',
+                          en: e.target.value,
+                        },
+                      })
+                    }
+                  />
+                </div>
+              </div>
+
+              {/* Optional Price + Currency + "From" */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.b2b.priceLabel}</label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    className={styles.formInput}
+                    placeholder={t.b2b.pricePlaceholder}
+                    value={editingB2B.price || ''}
+                    onChange={(e) => setEditingB2B({ ...editingB2B, price: e.target.value })}
+                  />
+                </div>
+
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.catalog.currencyLabel}</label>
+                  <div className={styles.currencyToggle} style={{ width: '100%' }}>
+                    <button
+                      type="button"
+                      style={{ flex: 1 }}
+                      onClick={() => setEditingB2B({ ...editingB2B, currency: 'EUR' })}
+                      className={`${styles.currencyBtn} ${(editingB2B.currency || 'EUR') === 'EUR' ? styles.activeCurrencyBtn : ''}`}
+                    >
+                      {t.catalog.currencyEur}
+                    </button>
+                    <button
+                      type="button"
+                      style={{ flex: 1 }}
+                      onClick={() => setEditingB2B({ ...editingB2B, currency: 'MDL' })}
+                      className={`${styles.currencyBtn} ${editingB2B.currency === 'MDL' ? styles.activeCurrencyBtn : ''}`}
+                    >
+                      {t.catalog.currencyMdl}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {editingB2B.price && (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className={styles.priceToggleCard}
+                  onClick={() =>
+                    setEditingB2B({ ...editingB2B, priceFrom: !editingB2B.priceFrom })
+                  }
+                >
+                  <div>
+                    <div style={{ color: '#ffffff', fontWeight: 600, fontSize: '0.85rem' }}>
+                      {t.catalog.priceFromLabel}
+                    </div>
+                  </div>
+                  <div
+                    className={`${styles.toggleSwitch} ${editingB2B.priceFrom ? styles.toggleSwitchOn : ''}`}
+                  >
+                    <div
+                      className={`${styles.toggleKnob} ${editingB2B.priceFrom ? styles.toggleKnobOn : ''}`}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Optional Drag & Drop Photo */}
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>{t.b2b.imageLabel}</label>
+                <label
+                  className={`${styles.dropzone} ${b2bDragActive ? styles.dropzoneActive : ''}`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setB2bDragActive(true);
+                  }}
+                  onDragLeave={() => setB2bDragActive(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setB2bDragActive(false);
+                    const file = e.dataTransfer.files?.[0];
+                    if (file && file.type.startsWith('image/')) {
+                      optimizeFileToBase64(file, (b64) =>
+                        setEditingB2B((prev) => (prev ? { ...prev, image: b64 } : prev))
+                      );
+                    }
+                  }}
+                >
+                  <Upload size={19} color="#e5c365" />
+                  <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#f8fafc' }}>
+                    {t.catalog.dropzoneTitle}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        optimizeFileToBase64(file, (b64) =>
+                          setEditingB2B((prev) => (prev ? { ...prev, image: b64 } : prev))
+                        );
+                      }
+                    }}
+                  />
+                </label>
+
+                <input
+                  type="text"
+                  className={styles.formInput}
+                  placeholder={t.catalog.imagePlaceholder}
+                  value={editingB2B.image || ''}
+                  onChange={(e) => setEditingB2B({ ...editingB2B, image: e.target.value })}
+                />
+
+                {editingB2B.image && (
+                  <div
+                    style={{
+                      marginTop: '0.6rem',
+                      height: 135,
+                      borderRadius: 10,
+                      overflow: 'hidden',
+                      background: '#090c13',
+                      position: 'relative',
+                    }}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={editingB2B.image}
+                      alt="B2B"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setEditingB2B({ ...editingB2B, image: '' })}
+                      style={{
+                        position: 'absolute',
+                        top: 8,
+                        right: 8,
+                        background: 'rgba(0,0,0,0.75)',
+                        border: 'none',
+                        color: '#fff',
+                        borderRadius: '6px',
+                        padding: '4px 8px',
+                        fontSize: '0.72rem',
+                      }}
+                    >
+                      {t.portfolio.removePhoto}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Descriptions RU / RO / EN */}
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>{t.b2b.descRu}</label>
+                <textarea
+                  rows={3}
+                  required
+                  className={styles.formInput}
+                  placeholder={t.b2b.descRuPlaceholder}
+                  value={editingB2B.description?.ru || ''}
+                  onChange={(e) =>
+                    setEditingB2B({
+                      ...editingB2B,
+                      description: {
+                        ru: e.target.value,
+                        ro: editingB2B.description?.ro || '',
+                        en: editingB2B.description?.en || '',
+                      },
+                    })
+                  }
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.b2b.descRo}</label>
+                  <textarea
+                    rows={3}
+                    className={styles.formInput}
+                    value={editingB2B.description?.ro || ''}
+                    onChange={(e) =>
+                      setEditingB2B({
+                        ...editingB2B,
+                        description: {
+                          ru: editingB2B.description?.ru || '',
+                          ro: e.target.value,
+                          en: editingB2B.description?.en || '',
+                        },
+                      })
+                    }
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.b2b.descEn}</label>
+                  <textarea
+                    rows={3}
+                    className={styles.formInput}
+                    value={editingB2B.description?.en || ''}
+                    onChange={(e) =>
+                      setEditingB2B({
+                        ...editingB2B,
+                        description: {
+                          ru: editingB2B.description?.ru || '',
+                          ro: editingB2B.description?.ro || '',
+                          en: e.target.value,
+                        },
+                      })
+                    }
+                  />
+                </div>
+              </div>
+
+              {/* Features RU / RO / EN */}
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>{t.b2b.featuresRu}</label>
+                <textarea
+                  rows={3}
+                  className={styles.formInput}
+                  placeholder={t.b2b.featuresPlaceholder}
+                  value={b2bFeaturesDraft.ru}
+                  onChange={(e) =>
+                    setB2bFeaturesDraft({ ...b2bFeaturesDraft, ru: e.target.value })
+                  }
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.b2b.featuresRo}</label>
+                  <textarea
+                    rows={3}
+                    className={styles.formInput}
+                    value={b2bFeaturesDraft.ro}
+                    onChange={(e) =>
+                      setB2bFeaturesDraft({ ...b2bFeaturesDraft, ro: e.target.value })
+                    }
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.b2b.featuresEn}</label>
+                  <textarea
+                    rows={3}
+                    className={styles.formInput}
+                    value={b2bFeaturesDraft.en}
+                    onChange={(e) =>
+                      setB2bFeaturesDraft({ ...b2bFeaturesDraft, en: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.1rem' }}>
+                <button type="submit" className={styles.primaryBtn}>
+                  {t.b2b.saveBtn}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setB2bModalOpen(false)}
+                  className={styles.actionBtn}
+                >
+                  {t.catalog.cancelBtn}
                 </button>
               </div>
             </form>

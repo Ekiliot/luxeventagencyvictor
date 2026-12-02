@@ -55,6 +55,20 @@ export interface PortfolioItem {
   active: boolean;
 }
 
+export interface B2BItem {
+  id: string;
+  title: LocalizedString;
+  subtitle: LocalizedString; // e.g. "Корпоративы", "HoReCa & Отели", "Партнёрство"
+  description: LocalizedString;
+  features: LocalizedString[];
+  price?: string; // Optional price or rate
+  currency?: Currency;
+  priceFrom?: boolean;
+  image?: string; // Optional Base64 or URL
+  order: number;
+  active: boolean;
+}
+
 export interface ClientDossier {
   id: string;
   createdAt: string;

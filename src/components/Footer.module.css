@@ -12,11 +12,42 @@
   align-items: center;
 }
 
-.phone {
+.phonesRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
   font-family: 'Cinzel', serif;
   font-size: 1.15rem;
   font-weight: 600;
   letter-spacing: 0.05em;
+}
+
+.socialsRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  font-size: 0.9rem;
+}
+
+.socialLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--silver-dark);
+  transition: color 0.3s ease;
+}
+
+.socialLink:hover {
+  color: var(--accent);
+}
+
+.dot {
+  color: var(--silver);
+  opacity: 0.6;
 }
 
 .phoneLink {

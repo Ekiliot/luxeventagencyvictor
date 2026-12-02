@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { supabase } from '@/lib/supabase';
-import { verifyAdminToken, getCatalog, getLeads, getPortfolio } from '@/lib/db';
+import { verifyAdminToken, getCatalog, getLeads, getPortfolio, getB2BItems } from '@/lib/db';
 
 async function checkAuth(): Promise<boolean> {
   const cookieStore = await cookies();
@@ -18,6 +18,7 @@ export async function POST() {
     const catalog = await getCatalog();
     const leads = await getLeads();
     const portfolio = await getPortfolio();
+    const b2bItems = await getB2BItems();
 
     // 1. Sync Categories
     for (const cat of catalog.categories) {
@@ -78,6 +79,29 @@ export async function POST() {
         image: p.image,
         order_index: p.order || 0,
         active: p.active !== false,
+      });
+    }
+
+    // 5. Sync B2B Items
+    for (const b of b2bItems) {
+      await supabase.from('b2b_items').upsert({
+        id: b.id,
+        title_ru: b.title.ru,
+        title_ro: b.title.ro,
+        title_en: b.title.en,
+        subtitle_ru: b.subtitle.ru,
+        subtitle_ro: b.subtitle.ro,
+        subtitle_en: b.subtitle.en,
+        description_ru: b.description.ru,
+        description_ro: b.description.ro,
+        description_en: b.description.en,
+        features: b.features || [],
+        price: b.price || null,
+        currency: b.currency || 'EUR',
+        price_from: Boolean(b.priceFrom),
+        image: b.image || null,
+        order_index: b.order || 0,
+        active: b.active !== false,
       });
     }
 

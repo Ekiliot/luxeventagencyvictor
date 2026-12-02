@@ -71,14 +71,34 @@ export function Contact({ dict }: { dict: any }) {
             <div className={styles.contactDetails}>
               <div className={styles.detailItem}>
                 <Phone size={22} strokeWidth={1.25} className={styles.icon} />
-                <a href="tel:+37360123456" className={styles.detailValue}>
-                  +373 60 123 456
-                </a>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                  <a href="tel:+37360804418" className={styles.detailValue}>
+                    +373 60 804 418
+                  </a>
+                  <a href="tel:+37368123246" className={styles.detailValue}>
+                    +373 68 123 246
+                  </a>
+                </div>
               </div>
               <div className={styles.detailItem}>
                 <Mail size={22} strokeWidth={1.25} className={styles.icon} />
-                <a href="mailto:hello@luxevents.md" className={styles.detailValue}>
-                  hello@luxevents.md
+                <a href="mailto:Luxeeventagency@gmail.com" className={styles.detailValue}>
+                  Luxeeventagency@gmail.com
+                </a>
+              </div>
+              <div className={styles.detailItem}>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" className={styles.icon}>
+                  <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+                  <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                  <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+                </svg>
+                <a
+                  href="https://instagram.com/Luxe_event_agency"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.detailValue}
+                >
+                  @Luxe_event_agency
                 </a>
               </div>
               <div className={styles.detailItem}>

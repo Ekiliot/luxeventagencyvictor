@@ -10,6 +10,7 @@ import {
   CatalogCategory, 
   CatalogItem, 
   PortfolioItem,
+  B2BItem,
   AnalyticsData, 
   VisitRecord,
   ClientDossier 
@@ -20,6 +21,7 @@ const DATA_DIR = path.join(process.cwd(), 'data');
 const LEADS_FILE = path.join(DATA_DIR, 'leads.json');
 const CATALOG_FILE = path.join(DATA_DIR, 'catalog.json');
 const PORTFOLIO_FILE = path.join(DATA_DIR, 'portfolio.json');
+const B2B_FILE = path.join(DATA_DIR, 'b2b.json');
 const ANALYTICS_FILE = path.join(DATA_DIR, 'analytics.json');
 const CLIENTS_FILE = path.join(DATA_DIR, 'clients.json');
 
@@ -1120,6 +1122,318 @@ export async function deletePortfolioItem(id: string): Promise<boolean> {
   const items = await getPortfolio();
   const filtered = items.filter((p) => p.id !== id);
   await fs.writeFile(PORTFOLIO_FILE, JSON.stringify(filtered, null, 2), 'utf-8').catch(() => {});
+  return true;
+}
+
+// --- B2B PUBLICATIONS & PARTNERSHIP OFFERS ---
+const DEFAULT_B2B: B2BItem[] = [
+  {
+    id: 'b2b_corporate',
+    title: {
+      ru: 'Корпоративные события и презентации брендов',
+      ro: 'Evenimente corporative și lansări de brand',
+      en: 'Corporate Events & Brand Launches',
+    },
+    subtitle: {
+      ru: 'Corporate & PR',
+      ro: 'Corporate & PR',
+      en: 'Corporate & PR',
+    },
+    description: {
+      ru: 'Разрабатываем и реализуем брендированные фотозоны, сценографию, свет и комплексное оформление для конференций, открытий магазинов, юбилеев компаний и клиентских вечеров.',
+      ro: 'Proiectăm și realizăm fotozone personalizate cu logo, scenografie, lumini și decor complet pentru conferințe, inaugurări, aniversări de companie și seri VIP.',
+      en: 'Bespoke branded photozones, stage design, architectural lighting, and turnkey styling for conferences, store openings, company anniversaries, and VIP galas.',
+    },
+    features: [
+      {
+        ru: 'Официальный договор и полный пакет закрывающих документов',
+        ro: 'Contract oficial și pachet complet de documente fiscale',
+        en: 'Official B2B contract and full invoicing documentation',
+      },
+      {
+        ru: 'Интеграция логотипа, фирменных цветов и 3D-визуализация',
+        ro: 'Integrare logo, culori de brand și randare 3D prealabilă',
+        en: 'Custom logo integration, brand palette & 3D mockup',
+      },
+      {
+        ru: 'Ночной монтаж и демонтаж без остановки работы локации',
+        ro: 'Montare și demontare nocturnă fără întreruperea activității',
+        en: 'Overnight installation & teardown with zero downtime',
+      },
+    ],
+    price: '450',
+    currency: 'EUR',
+    priceFrom: true,
+    image: '/events.png',
+    order: 1,
+    active: true,
+  },
+  {
+    id: 'b2b_horeca',
+    title: {
+      ru: 'Сезонное оформление ресторанов, отелей и витрин',
+      ro: 'Decor sezonier pentru restaurante, hoteluri și vitrine',
+      en: 'Seasonal Styling for Restaurants, Hotels & Retail',
+    },
+    subtitle: {
+      ru: 'HoReCa & Retail',
+      ro: 'HoReCa & Retail',
+      en: 'HoReCa & Retail',
+    },
+    description: {
+      ru: 'Создаём вирусные входные группы, новогодний и весенний декор фасадов, террас и залов, которые привлекают гостей и генерируют органический охват в Instagram и TikTok.',
+      ro: 'Creăm intrări spectaculoase, decor de Crăciun și de primăvară pentru fațade, terase și săli, care atrag oaspeți și generează conținut viral pe Instagram și TikTok.',
+      en: 'Statement entrance installations, holiday and seasonal facade & interior styling engineered to attract foot traffic and organic social media reach.',
+    },
+    features: [
+      {
+        ru: 'Износостойкие материалы для улицы и интерьера',
+        ro: 'Materiale rezistente la intemperii pentru exterior și interior',
+        en: 'Weather-resistant commercial-grade materials',
+      },
+      {
+        ru: 'Обслуживание и обновление композиций в течение сезона',
+        ro: 'Întreținere și reîmprospătare pe tot parcursul sezonului',
+        en: 'Ongoing maintenance throughout the season',
+      },
+      {
+        ru: 'Абонентское сотрудничество со скидкой до 20%',
+        ro: 'Abonament anual cu reducere de până la 20%',
+        en: 'Annual retainer packages with up to 20% savings',
+      },
+    ],
+    price: '600',
+    currency: 'EUR',
+    priceFrom: true,
+    image: '/decor.png',
+    order: 2,
+    active: true,
+  },
+  {
+    id: 'b2b_partners',
+    title: {
+      ru: 'Партнёрская программа для залов, ведущих и агентств',
+      ro: 'Program de parteneriat pentru săli, prezentatori și agenții',
+      en: 'Partnership Program for Venues & Event Planners',
+    },
+    subtitle: {
+      ru: 'Партнёрство B2B',
+      ro: 'Parteneriat B2B',
+      en: 'B2B Partnership',
+    },
+    description: {
+      ru: 'Приглашаем к постоянному сотрудничеству банкетные залы, свадебных организаторов, ведущих и фотографов. Прозрачные агентские условия, приоритетное бронирование дат и безупречная пунктуальность.',
+      ro: 'Invităm la colaborare sălile de banchet, organizatorii de evenimente, prezentatorii și fotografii. Comision transparent pentru parteneri, prioritate la rezervarea datelor și punctualitate impecabilă.',
+      en: 'We partner with banquet venues, event planners, hosts, and photographers—offering transparent partner commissions, priority date holds, and flawless execution.',
+    },
+    features: [
+      {
+        ru: 'Гарантированное агентское вознаграждение за рекомендацию',
+        ro: 'Comision garantat pentru fiecare recomandare confirmată',
+        en: 'Guaranteed partner referral commission',
+      },
+      {
+        ru: 'Готовый каталог без наших контактов (White-label презентация)',
+        ro: 'Catalog White-label pentru prezentare către clienții dvs.',
+        en: 'White-label lookbook ready to share with your clients',
+      },
+      {
+        ru: 'Персональный проектный менеджер 24/7',
+        ro: 'Manager de proiect dedicat 24/7',
+        en: 'Dedicated 24/7 account manager',
+      },
+    ],
+    price: '',
+    currency: 'EUR',
+    priceFrom: true,
+    image: '/planning.png',
+    order: 3,
+    active: true,
+  },
+];
+
+export async function getB2BItems(): Promise<B2BItem[]> {
+  try {
+    const { data, error } = await supabase
+      .from('b2b_items')
+      .select('*')
+      .order('order_index', { ascending: true });
+
+    if (!error && Array.isArray(data) && data.length > 0) {
+      return data.map((b: any) => {
+        const parsed = parsePriceFields(b.price, b.currency, b.price_from);
+        return {
+          id: b.id,
+          title: {
+            ru: b.title_ru || '',
+            ro: b.title_ro || b.title_ru || '',
+            en: b.title_en || b.title_ru || '',
+          },
+          subtitle: {
+            ru: b.subtitle_ru || '',
+            ro: b.subtitle_ro || b.subtitle_ru || '',
+            en: b.subtitle_en || b.subtitle_ru || '',
+          },
+          description: {
+            ru: b.description_ru || '',
+            ro: b.description_ro || b.description_ru || '',
+            en: b.description_en || b.description_ru || '',
+          },
+          features: Array.isArray(b.features) ? b.features : [],
+          price: b.price ? (parsed.amount || b.price) : '',
+          currency: parsed.currency,
+          priceFrom: typeof b.price_from === 'boolean' ? b.price_from : parsed.priceFrom,
+          image: b.image || '',
+          order: b.order_index || 0,
+          active: b.active !== false,
+        };
+      });
+    }
+  } catch {
+    // Supabase table not ready, fallback to local file
+  }
+
+  await ensureDirectory();
+  try {
+    const raw = await fs.readFile(B2B_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_B2B;
+  } catch {
+    await fs.writeFile(B2B_FILE, JSON.stringify(DEFAULT_B2B, null, 2), 'utf-8').catch(() => {});
+    return DEFAULT_B2B;
+  }
+}
+
+export async function addB2BItem(item: Omit<B2BItem, 'id'>): Promise<B2BItem> {
+  const newId = `b2b_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  const parsed = parsePriceFields(item.price, item.currency, item.priceFrom);
+  const newItem: B2BItem = {
+    id: newId,
+    title: {
+      ru: item.title.ru,
+      ro: item.title.ro || item.title.ru,
+      en: item.title.en || item.title.ru,
+    },
+    subtitle: {
+      ru: item.subtitle?.ru || '',
+      ro: item.subtitle?.ro || item.subtitle?.ru || '',
+      en: item.subtitle?.en || item.subtitle?.ru || '',
+    },
+    description: {
+      ru: item.description.ru,
+      ro: item.description.ro || item.description.ru,
+      en: item.description.en || item.description.ru,
+    },
+    features: item.features || [],
+    price: item.price ? (parsed.amount || String(item.price).trim()) : '',
+    currency: item.currency === 'MDL' ? 'MDL' : 'EUR',
+    priceFrom: typeof item.priceFrom === 'boolean' ? item.priceFrom : true,
+    image: item.image || '',
+    order: item.order || 0,
+    active: item.active !== false,
+  };
+
+  try {
+    await supabase.from('b2b_items').insert({
+      id: newId,
+      title_ru: newItem.title.ru,
+      title_ro: newItem.title.ro,
+      title_en: newItem.title.en,
+      subtitle_ru: newItem.subtitle.ru,
+      subtitle_ro: newItem.subtitle.ro,
+      subtitle_en: newItem.subtitle.en,
+      description_ru: newItem.description.ru,
+      description_ro: newItem.description.ro,
+      description_en: newItem.description.en,
+      features: newItem.features,
+      price: newItem.price || null,
+      currency: newItem.currency,
+      price_from: newItem.priceFrom,
+      image: newItem.image || null,
+      order_index: newItem.order,
+      active: newItem.active,
+    });
+  } catch {
+    // Fallback to local
+  }
+
+  await ensureDirectory();
+  const items = await getB2BItems();
+  if (!items.some((b) => b.id === newItem.id)) {
+    items.push(newItem);
+  }
+  await fs.writeFile(B2B_FILE, JSON.stringify(items, null, 2), 'utf-8').catch(() => {});
+  return newItem;
+}
+
+export async function updateB2BItem(
+  id: string,
+  updates: Partial<B2BItem>
+): Promise<B2BItem | null> {
+  const parsed =
+    updates.price !== undefined
+      ? parsePriceFields(updates.price, updates.currency, updates.priceFrom)
+      : null;
+  const normalizedPrice =
+    updates.price !== undefined
+      ? updates.price
+        ? parsed?.amount || String(updates.price).trim()
+        : ''
+      : undefined;
+
+  try {
+    await supabase
+      .from('b2b_items')
+      .update({
+        ...(updates.title?.ru !== undefined ? { title_ru: updates.title.ru } : {}),
+        ...(updates.title?.ro !== undefined ? { title_ro: updates.title.ro } : {}),
+        ...(updates.title?.en !== undefined ? { title_en: updates.title.en } : {}),
+        ...(updates.subtitle?.ru !== undefined ? { subtitle_ru: updates.subtitle.ru } : {}),
+        ...(updates.subtitle?.ro !== undefined ? { subtitle_ro: updates.subtitle.ro } : {}),
+        ...(updates.subtitle?.en !== undefined ? { subtitle_en: updates.subtitle.en } : {}),
+        ...(updates.description?.ru !== undefined ? { description_ru: updates.description.ru } : {}),
+        ...(updates.description?.ro !== undefined ? { description_ro: updates.description.ro } : {}),
+        ...(updates.description?.en !== undefined ? { description_en: updates.description.en } : {}),
+        ...(updates.features !== undefined ? { features: updates.features } : {}),
+        ...(normalizedPrice !== undefined ? { price: normalizedPrice || null } : {}),
+        ...(updates.currency !== undefined
+          ? { currency: updates.currency === 'MDL' ? 'MDL' : 'EUR' }
+          : {}),
+        ...(updates.priceFrom !== undefined ? { price_from: Boolean(updates.priceFrom) } : {}),
+        ...(updates.image !== undefined ? { image: updates.image || null } : {}),
+        ...(updates.order !== undefined ? { order_index: updates.order } : {}),
+        ...(updates.active !== undefined ? { active: updates.active } : {}),
+      })
+      .eq('id', id);
+  } catch {
+    // Fallback
+  }
+
+  await ensureDirectory();
+  const items = await getB2BItems();
+  const idx = items.findIndex((b) => b.id === id);
+  if (idx === -1) return null;
+
+  items[idx] = {
+    ...items[idx],
+    ...updates,
+    ...(normalizedPrice !== undefined ? { price: normalizedPrice } : {}),
+  };
+  await fs.writeFile(B2B_FILE, JSON.stringify(items, null, 2), 'utf-8').catch(() => {});
+  return items[idx];
+}
+
+export async function deleteB2BItem(id: string): Promise<boolean> {
+  try {
+    await supabase.from('b2b_items').delete().eq('id', id);
+  } catch {
+    // Fallback
+  }
+
+  await ensureDirectory();
+  const items = await getB2BItems();
+  const filtered = items.filter((b) => b.id !== id);
+  await fs.writeFile(B2B_FILE, JSON.stringify(filtered, null, 2), 'utf-8').catch(() => {});
   return true;
 }
 
