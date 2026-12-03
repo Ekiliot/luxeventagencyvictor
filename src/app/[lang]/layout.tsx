@@ -8,7 +8,6 @@ import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 import { CartProvider } from "@/components/CartContext";
 import { CartDrawer } from "@/components/CartDrawer";
 import { getCatalog, getBundles } from "@/lib/db";
-import { getOfficialEurMdlRate } from "@/lib/bnmRate";
 
 export const metadata: Metadata = {
   title: "Luxe Event Agency | Elevate Your Brand",
@@ -27,10 +26,9 @@ export default async function RootLayout({
     ? resolvedParams.lang
     : 'ru') as 'en' | 'ro' | 'ru';
 
-  const [catalog, bundles, bnm] = await Promise.all([
+  const [catalog, bundles] = await Promise.all([
     getCatalog(),
     getBundles(),
-    getOfficialEurMdlRate(),
   ]);
 
   return (
@@ -40,8 +38,6 @@ export default async function RootLayout({
           lang={lang}
           initialItems={catalog.items || []}
           initialBundles={bundles || []}
-          initialBnmRate={bnm.rate}
-          initialBnmDate={bnm.date}
         >
           <AnalyticsTracker />
           <SmoothScroll />

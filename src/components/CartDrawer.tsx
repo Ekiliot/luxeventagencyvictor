@@ -14,22 +14,14 @@ import {
   Loader2,
   Gift,
 } from 'lucide-react';
-import { useCart } from './CartContext';
-import {
-  formatAmountNumber,
-  formatPrice,
-  formatSecondaryEquivalent,
-  getCurrencyLabel,
-  getFromPrefix,
-} from '@/lib/formatPrice';
+import { useCart, formatDualCurrencyTotals } from './CartContext';
+import { formatPrice } from '@/lib/formatPrice';
 import styles from './CartDrawer.module.css';
 
 export function CartDrawer() {
   const {
     lang,
     catalogItems,
-    bnmRate,
-    bnmDate,
     entries,
     totalCount,
     isOpen,
@@ -39,15 +31,10 @@ export function CartDrawer() {
     removeItem,
     addBundle,
     clearCart,
-    displayCurrency,
-    setDisplayCurrency,
-    subtotalEur,
-    subtotalMdl,
-    discountEur,
-    discountMdl,
-    totalEur,
-    totalMdl,
-    hasPriceFrom,
+    subtotalDisplay,
+    discountDisplay,
+    totalDisplay,
+    hasDiscount,
     appliedBundles,
     suggestedBundles,
   } = useCart();
@@ -61,10 +48,8 @@ export function CartDrawer() {
     ru: {
       cartPill: 'Корзина',
       title: 'Ваша корзина',
-      bnmLabel: 'Курс НБМ',
       emptyTitle: 'Корзина пока пуста',
       emptySub: 'Добавляйте услуги или выгодные комбо-бандлы из прайс-листа — скидки рассчитаются автоматически.',
-      comboApplied: 'Скидка по комбо применена',
       upsellPrefix: 'Выгодное комбо:',
       upsellAction: 'Добавить комбо со скидкой',
       subtotal: 'Сумма услуг',
@@ -85,10 +70,8 @@ export function CartDrawer() {
     ro: {
       cartPill: 'Coș',
       title: 'Coșul dvs.',
-      bnmLabel: 'Curs BNM',
       emptyTitle: 'Coșul este gol',
       emptySub: 'Adăugați servicii sau pachete combo din lista de prețuri — reducerile se calculează automat.',
-      comboApplied: 'Reducere combo aplicată',
       upsellPrefix: 'Ofertă combo:',
       upsellAction: 'Adaugă combo cu reducere',
       subtotal: 'Subtotal servicii',
@@ -109,10 +92,8 @@ export function CartDrawer() {
     en: {
       cartPill: 'Cart',
       title: 'Your Selection',
-      bnmLabel: 'BNM Rate',
       emptyTitle: 'Your cart is empty',
       emptySub: 'Add services or combo bundles from our catalog — bundle discounts apply automatically.',
-      comboApplied: 'Bundle discount applied',
       upsellPrefix: 'Combo deal:',
       upsellAction: 'Complete bundle & save',
       subtotal: 'Subtotal',
@@ -137,27 +118,6 @@ export function CartDrawer() {
     if (typeof obj === 'string') return obj;
     return obj[lang] || obj['ru'] || obj['ro'] || obj['en'] || '';
   };
-
-  const fromPrefix = hasPriceFrom ? `${getFromPrefix(lang)} ` : '';
-  const primaryTotal =
-    displayCurrency === 'EUR'
-      ? `${fromPrefix}${formatAmountNumber(totalEur)} €`
-      : `${fromPrefix}${formatAmountNumber(totalMdl)} ${getCurrencyLabel('MDL', lang)}`;
-
-  const secondaryTotal =
-    displayCurrency === 'EUR'
-      ? `≈ ${fromPrefix}${formatAmountNumber(totalMdl)} ${getCurrencyLabel('MDL', lang)}`
-      : `≈ ${fromPrefix}${formatAmountNumber(totalEur)} €`;
-
-  const primarySubtotal =
-    displayCurrency === 'EUR'
-      ? `${formatAmountNumber(subtotalEur)} €`
-      : `${formatAmountNumber(subtotalMdl)} ${getCurrencyLabel('MDL', lang)}`;
-
-  const primaryDiscount =
-    displayCurrency === 'EUR'
-      ? `-${formatAmountNumber(discountEur)} €`
-      : `-${formatAmountNumber(discountMdl)} ${getCurrencyLabel('MDL', lang)}`;
 
   const handleClose = () => {
     closeCart();
@@ -186,11 +146,18 @@ export function CartDrawer() {
       const bundleSummary =
         appliedBundles.length > 0
           ? ` | Комбо-скидки: ${appliedBundles
-              .map((ab) => `${ab.bundle.title.ru} (-${ab.bundle.discountPercent}%, -${ab.discountEur} €)`)
+              .map(
+                (ab) =>
+                  `${ab.bundle.title.ru} (-${ab.bundle.discountPercent}%, ${formatDualCurrencyTotals(
+                    ab.discountEur,
+                    ab.discountMdl,
+                    'ru',
+                    false,
+                    '-'
+                  )})`
+              )
               .join(', ')}`
           : '';
-
-      const totalSummary = `Итого: ${hasPriceFrom ? 'от ' : ''}${formatAmountNumber(totalEur)} € (≈ ${formatAmountNumber(totalMdl)} лей по курсу НБМ ${bnmRate})`;
 
       const res = await fetch('/api/leads', {
         method: 'POST',
@@ -198,8 +165,8 @@ export function CartDrawer() {
         body: JSON.stringify({
           name: form.name,
           phone: form.phone,
-          service: `Корзина (${totalCount} поз.) — ${formatAmountNumber(totalEur)} €`,
-          message: `Заказ из корзины: ${lines.join('; ')}${bundleSummary}. ${totalSummary}. Дата: ${form.date || 'Не указана'}. Пожелания: ${form.notes || 'Нет'}`,
+          service: `Корзина (${totalCount} поз.) — ${totalDisplay}`,
+          message: `Заказ из корзины: ${lines.join('; ')}${bundleSummary}. Итого: ${totalDisplay}. Дата: ${form.date || 'Не указана'}. Пожелания: ${form.notes || 'Нет'}`,
         }),
       });
 
@@ -240,7 +207,7 @@ export function CartDrawer() {
             </div>
             <div className={styles.floatingText}>
               <span className={styles.floatingLabel}>{t.cartPill}</span>
-              <span className={styles.floatingTotal}>{primaryTotal}</span>
+              <span className={styles.floatingTotal}>{totalDisplay}</span>
             </div>
             <span className={styles.floatingBadge}>{totalCount}</span>
           </motion.button>
@@ -270,31 +237,9 @@ export function CartDrawer() {
               <div className={styles.drawerHeader}>
                 <div>
                   <h2 className={styles.drawerTitle}>{t.title}</h2>
-                  <div className={styles.bnmPill}>
-                    <span>
-                      {t.bnmLabel}: 1 € = {bnmRate.toFixed(2)} {getCurrencyLabel('MDL', lang)}
-                      {bnmDate ? ` (${bnmDate})` : ''}
-                    </span>
-                  </div>
                 </div>
 
                 <div className={styles.headerRight}>
-                  <div className={styles.currencyToggle}>
-                    <button
-                      type="button"
-                      className={`${styles.currBtn} ${displayCurrency === 'EUR' ? styles.currBtnActive : ''}`}
-                      onClick={() => setDisplayCurrency('EUR')}
-                    >
-                      EUR
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.currBtn} ${displayCurrency === 'MDL' ? styles.currBtnActive : ''}`}
-                      onClick={() => setDisplayCurrency('MDL')}
-                    >
-                      MDL
-                    </button>
-                  </div>
                   <button
                     type="button"
                     className={styles.closeBtn}
@@ -340,7 +285,6 @@ export function CartDrawer() {
                         if (!item) return null;
                         const itemTitle = getLoc(item.title);
                         const mainPrice = formatPrice(item, lang);
-                        const subPrice = formatSecondaryEquivalent(item, bnmRate, lang);
 
                         return (
                           <div key={entry.itemId} className={styles.cartItem}>
@@ -358,7 +302,6 @@ export function CartDrawer() {
                               <div className={styles.itemName}>{itemTitle}</div>
                               <div>
                                 <span className={styles.itemPriceMain}>{mainPrice}</span>
-                                {subPrice && <span className={styles.itemPriceSub}>{subPrice}</span>}
                               </div>
                             </div>
                             <div className={styles.itemControls}>
@@ -403,9 +346,7 @@ export function CartDrawer() {
                               {getLoc(bundle.title)} (-{bundle.discountPercent}%)
                             </span>
                             <span>
-                              -{displayCurrency === 'EUR'
-                                ? `${formatAmountNumber(dEur)} €`
-                                : `${formatAmountNumber(dMdl)} ${getCurrencyLabel('MDL', lang)}`}
+                              {formatDualCurrencyTotals(dEur, dMdl, lang, false, '-')}
                             </span>
                           </div>
                         ))}
@@ -445,21 +386,20 @@ export function CartDrawer() {
                 <div className={styles.drawerFooter}>
                   <div className={styles.summaryRow}>
                     <span>{t.subtotal}</span>
-                    <span>{primarySubtotal}</span>
+                    <span>{subtotalDisplay}</span>
                   </div>
 
-                  {discountEur > 0 && (
+                  {hasDiscount && discountDisplay && (
                     <div className={styles.discountRow}>
                       <span>{t.bundleDiscount}</span>
-                      <span>{primaryDiscount}</span>
+                      <span>{discountDisplay}</span>
                     </div>
                   )}
 
                   <div className={styles.totalRow}>
                     <span className={styles.totalLabel}>{t.total}</span>
                     <div className={styles.totalRight}>
-                      <div className={styles.totalPrimary}>{primaryTotal}</div>
-                      <div className={styles.totalSecondary}>{secondaryTotal}</div>
+                      <div className={styles.totalPrimary}>{totalDisplay}</div>
                     </div>
                   </div>
 

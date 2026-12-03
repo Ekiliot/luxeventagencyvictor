@@ -16,15 +16,10 @@ import {
 } from 'lucide-react';
 import { CatalogData, CatalogItem } from '@/lib/types';
 import {
-  convertCurrencyAmount,
-  formatAmountNumber,
   formatPrice,
-  formatSecondaryEquivalent,
-  getCurrencyLabel,
-  getFromPrefix,
   parsePriceFields,
 } from '@/lib/formatPrice';
-import { useCart } from './CartContext';
+import { useCart, formatDualCurrencyTotals } from './CartContext';
 import styles from './PricingCarousel.module.css';
 import modalStyles from './PricesClient.module.css';
 
@@ -35,7 +30,7 @@ interface PricingCarouselProps {
 }
 
 export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
-  const { bundles, bnmRate, addItem, addBundle, isInCart, openCart } = useCart();
+  const { bundles, addItem, addBundle, isInCart, openCart } = useCart();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -94,14 +89,13 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
     try {
       const itemTitle = getLoc(selectedItem.title);
       const displayPrice = formatPrice(selectedItem, lang);
-      const eq = formatSecondaryEquivalent(selectedItem, bnmRate, 'ru');
       const res = await fetch('/api/leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: bookingForm.name,
           phone: bookingForm.phone,
-          message: `Заявка с карусели: ${itemTitle} (${displayPrice}${eq ? ` / ${eq}` : ''}). Дата: ${bookingForm.date || 'Не указана'}. Пожелания: ${bookingForm.notes || 'Нет'}`,
+          message: `Заявка с карусели: ${itemTitle} (${displayPrice}). Дата: ${bookingForm.date || 'Не указана'}. Пожелания: ${bookingForm.notes || 'Нет'}`,
           service: `${itemTitle} (${displayPrice})`,
         }),
       });
@@ -142,9 +136,9 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
 
   const subtitleText =
     {
-      ru: 'Прозрачные тарифы в € с автоматическим пересчётом в леи по курсу НБМ и скидками на комбо',
-      ro: 'Tarife transparente în € cu echivalent automat în lei la cursul BNM și reduceri combo',
-      en: 'Transparent EUR rates with live BNM MDL conversion and automatic bundle savings',
+      ru: 'Прозрачные тарифы на декор, фотозоны и организацию событий под ключ',
+      ro: 'Tarife transparente pentru decor, fotozone și organizarea evenimentelor',
+      en: 'Transparent rates for luxury decor, photozones, and full event planning',
     }[lang] || 'Прозрачные тарифы';
 
   const comboLabel =
@@ -193,21 +187,17 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
           {/* Featured Combo Bundle Cards First */}
           {activeBundlesWithItems.map(({ bundle, included }) => {
             let origEur = 0;
+            let origMdl = 0;
             let anyFrom = false;
             for (const it of included) {
               const parsed = parsePriceFields(it.price, it.currency, it.priceFrom);
               if (parsed.priceFrom) anyFrom = true;
-              origEur += convertCurrencyAmount(
-                parsed.numericAmount,
-                parsed.currency,
-                'EUR',
-                bnmRate
-              );
+              if (parsed.currency === 'MDL') origMdl += parsed.numericAmount;
+              else origEur += parsed.numericAmount;
             }
             const pct = Math.max(1, Math.min(90, Number(bundle.discountPercent) || 10));
             const newEur = Math.round(origEur * (1 - pct / 100) * 100) / 100;
-            const newMdl = Math.round(newEur * bnmRate);
-            const fromLabel = anyFrom ? `${getFromPrefix(lang)} ` : '';
+            const newMdl = Math.round(origMdl * (1 - pct / 100));
 
             return (
               <div
@@ -249,8 +239,8 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                     {comboLabel}
                   </span>
                   <h3 className={styles.cardTitle}>{getLoc(bundle.title)}</h3>
-                  <div className={styles.price}>
-                    {origEur > 0 && (
+                  <div className={styles.price} style={{ marginBottom: '0.8rem' }}>
+                    {(origEur > 0 || origMdl > 0) && (
                       <span
                         style={{
                           fontSize: '0.9rem',
@@ -260,18 +250,11 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                           fontWeight: 400,
                         }}
                       >
-                        {formatAmountNumber(Math.round(origEur))} €
+                        {formatDualCurrencyTotals(origEur, origMdl, lang, false)}
                       </span>
                     )}
-                    {fromLabel}
-                    {formatAmountNumber(newEur)} €
+                    {formatDualCurrencyTotals(newEur, newMdl, lang, anyFrom)}
                   </div>
-                  {newMdl > 0 && (
-                    <div className={styles.priceSecondary}>
-                      ≈ {fromLabel}
-                      {formatAmountNumber(newMdl)} {getCurrencyLabel('MDL', lang)}
-                    </div>
-                  )}
                   <p className={styles.desc}>
                     {included.map((it) => getLoc(it.title)).join(' + ')}
                   </p>
@@ -294,7 +277,6 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
             const cat = categories.find((c) => c.id === item.categoryId);
             const titleStr = getLoc(item.title);
             const descStr = getLoc(item.description);
-            const secondaryEq = formatSecondaryEquivalent(item, bnmRate, lang);
             const inCart = isInCart(item.id);
 
             return (
@@ -320,10 +302,9 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                 <div className={styles.cardContent}>
                   {cat && <span className={styles.category}>{getLoc(cat.name)}</span>}
                   <h3 className={styles.cardTitle}>{titleStr}</h3>
-                  <div className={styles.price}>{formatPrice(item, lang)}</div>
-                  {secondaryEq && (
-                    <div className={styles.priceSecondary}>{secondaryEq}</div>
-                  )}
+                  <div className={styles.price} style={{ marginBottom: '0.8rem' }}>
+                    {formatPrice(item, lang)}
+                  </div>
                   <p className={styles.desc}>{descStr}</p>
 
                   <div className={styles.cardActions}>
@@ -406,14 +387,6 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                   <h3 className={modalStyles.modalTitle}>Бронирование услуги</h3>
                   <div className={modalStyles.modalItemName}>
                     {getLoc(selectedItem.title)} — {formatPrice(selectedItem, lang)}
-                    {(() => {
-                      const eq = formatSecondaryEquivalent(
-                        selectedItem,
-                        bnmRate,
-                        lang
-                      );
-                      return eq ? ` (${eq})` : '';
-                    })()}
                   </div>
 
                   {errorMsg && (

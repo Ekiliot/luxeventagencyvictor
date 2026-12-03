@@ -1,8 +1,8 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
-import { BundleItem, CatalogItem, Currency } from '@/lib/types';
-import { convertCurrencyAmount, parsePriceFields } from '@/lib/formatPrice';
+import { BundleItem, CatalogItem } from '@/lib/types';
+import { formatAmountNumber, getCurrencyLabel, getFromPrefix, parsePriceFields } from '@/lib/formatPrice';
 
 export interface CartEntry {
   itemId: string;
@@ -26,8 +26,6 @@ interface CartContextValue {
   lang: 'en' | 'ro' | 'ru';
   catalogItems: CatalogItem[];
   bundles: BundleItem[];
-  bnmRate: number;
-  bnmDate: string;
   entries: CartEntry[];
   totalCount: number;
   isOpen: boolean;
@@ -41,15 +39,10 @@ interface CartContextValue {
   clearCart: () => void;
   isInCart: (itemId: string) => boolean;
   getItemQty: (itemId: string) => number;
-  displayCurrency: Currency;
-  setDisplayCurrency: (c: Currency) => void;
-  subtotalEur: number;
-  subtotalMdl: number;
-  discountEur: number;
-  discountMdl: number;
-  totalEur: number;
-  totalMdl: number;
-  hasPriceFrom: boolean;
+  subtotalDisplay: string;
+  discountDisplay: string | null;
+  totalDisplay: string;
+  hasDiscount: boolean;
   appliedBundles: AppliedBundleInfo[];
   suggestedBundles: SuggestedBundleInfo[];
 }
@@ -58,35 +51,43 @@ const STORAGE_KEY = 'luxe_event_cart_v1';
 
 const CartContext = createContext<CartContextValue | null>(null);
 
+export function formatDualCurrencyTotals(
+  eur: number,
+  mdl: number,
+  lang: 'en' | 'ro' | 'ru',
+  withFromPrefix = false,
+  prefixSign = ''
+): string {
+  const fromStr = withFromPrefix ? `${getFromPrefix(lang)} ` : '';
+  const mdlUnit = getCurrencyLabel('MDL', lang);
+  const parts: string[] = [];
+  if (eur > 0) {
+    parts.push(`${prefixSign}${fromStr}${formatAmountNumber(eur)} €`);
+  }
+  if (mdl > 0) {
+    parts.push(`${prefixSign}${fromStr}${formatAmountNumber(mdl)} ${mdlUnit}`);
+  }
+  if (parts.length === 0) {
+    return `0 €`;
+  }
+  return parts.join(' + ');
+}
+
 export function CartProvider({
   children,
   lang,
   initialItems,
   initialBundles,
-  initialBnmRate,
-  initialBnmDate = '',
 }: {
   children: React.ReactNode;
   lang: 'en' | 'ro' | 'ru';
   initialItems: CatalogItem[];
   initialBundles: BundleItem[];
-  initialBnmRate: number;
-  initialBnmDate?: string;
 }) {
   const [entries, setEntries] = useState<CartEntry[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
-  const [displayCurrency, setDisplayCurrency] = useState<Currency>('EUR');
-  const [bnmRate, setBnmRate] = useState<number>(initialBnmRate > 0 ? initialBnmRate : 19.5);
-  const [bnmDate, setBnmDate] = useState<string>(initialBnmDate);
 
-  // Sync server-provided BNM rate if updated
-  useEffect(() => {
-    if (initialBnmRate > 0) setBnmRate(initialBnmRate);
-    if (initialBnmDate) setBnmDate(initialBnmDate);
-  }, [initialBnmRate, initialBnmDate]);
-
-  // Hydrate cart from localStorage & verify fresh BNM rate
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -99,38 +100,21 @@ export function CartProvider({
             )
           );
         }
-        if (parsed?.displayCurrency === 'MDL' || parsed?.displayCurrency === 'EUR') {
-          setDisplayCurrency(parsed.displayCurrency);
-        }
       }
     } catch {
       // ignore storage errors
     }
     setHydrated(true);
-
-    fetch('/api/exchange-rate')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.rate && Number(data.rate) > 10) {
-          setBnmRate(Number(data.rate));
-          if (data.date) setBnmDate(data.date);
-        }
-      })
-      .catch(() => {});
   }, []);
 
-  // Persist cart to localStorage
   useEffect(() => {
     if (!hydrated) return;
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ entries, displayCurrency })
-      );
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ entries }));
     } catch {
       // ignore
     }
-  }, [entries, displayCurrency, hydrated]);
+  }, [entries, hydrated]);
 
   const activeItems = useMemo(
     () => (initialItems || []).filter((i) => i.active !== false),
@@ -213,7 +197,7 @@ export function CartProvider({
     let hasPriceFrom = false;
     let totalCount = 0;
 
-    const unitPrices = new Map<string, { eur: number; mdl: number }>();
+    const unitNative = new Map<string, { amount: number; currency: 'EUR' | 'MDL' }>();
     const availableQty = new Map<string, number>();
 
     for (const entry of entries) {
@@ -224,17 +208,16 @@ export function CartProvider({
       const parsed = parsePriceFields(item.price, item.currency, item.priceFrom);
       if (parsed.priceFrom) hasPriceFrom = true;
 
-      const unitEur = convertCurrencyAmount(parsed.numericAmount, parsed.currency, 'EUR', bnmRate);
-      const unitMdl = convertCurrencyAmount(parsed.numericAmount, parsed.currency, 'MDL', bnmRate);
-
-      unitPrices.set(item.id, { eur: unitEur, mdl: unitMdl });
+      unitNative.set(item.id, { amount: parsed.numericAmount, currency: parsed.currency });
       availableQty.set(item.id, (availableQty.get(item.id) || 0) + entry.qty);
 
-      subtotalEur += unitEur * entry.qty;
-      subtotalMdl += unitMdl * entry.qty;
+      if (parsed.currency === 'MDL') {
+        subtotalMdl += parsed.numericAmount * entry.qty;
+      } else {
+        subtotalEur += parsed.numericAmount * entry.qty;
+      }
     }
 
-    // Greedily apply active bundles sorted by highest discount percentage
     const sortedBundles = [...activeBundles].sort(
       (a, b) => (b.discountPercent || 0) - (a.discountPercent || 0)
     );
@@ -253,10 +236,10 @@ export function CartProvider({
       let singleSetEur = 0;
       let singleSetMdl = 0;
       for (const id of validIds) {
-        const up = unitPrices.get(id);
+        const up = unitNative.get(id);
         if (up) {
-          singleSetEur += up.eur;
-          singleSetMdl += up.mdl;
+          if (up.currency === 'MDL') singleSetMdl += up.amount;
+          else singleSetEur += up.amount;
         }
         availableQty.set(id, (availableQty.get(id) || 0) - sets);
       }
@@ -276,7 +259,6 @@ export function CartProvider({
       });
     }
 
-    // Suggested bundles: user has at least 1 item of a bundle in cart, missing 1-2 items to unlock discount
     const cartIdSet = new Set(entries.filter((e) => e.qty > 0).map((e) => e.itemId));
     const suggestedBundles: SuggestedBundleInfo[] = [];
     for (const bundle of sortedBundles) {
@@ -298,31 +280,27 @@ export function CartProvider({
       }
     }
 
-    subtotalEur = Math.round(subtotalEur * 100) / 100;
-    subtotalMdl = Math.round(subtotalMdl);
-    discountEur = Math.round(discountEur * 100) / 100;
-    discountMdl = Math.round(discountMdl);
+    const totalEur = Math.max(0, Math.round((subtotalEur - discountEur) * 100) / 100);
+    const totalMdl = Math.max(0, Math.round(subtotalMdl - discountMdl));
+    const hasDiscount = discountEur > 0 || discountMdl > 0;
 
     return {
       totalCount,
-      subtotalEur,
-      subtotalMdl,
-      discountEur,
-      discountMdl,
-      totalEur: Math.max(0, Math.round((subtotalEur - discountEur) * 100) / 100),
-      totalMdl: Math.max(0, Math.round(subtotalMdl - discountMdl)),
-      hasPriceFrom,
+      subtotalDisplay: formatDualCurrencyTotals(subtotalEur, subtotalMdl, lang, false),
+      discountDisplay: hasDiscount
+        ? formatDualCurrencyTotals(discountEur, discountMdl, lang, false, '-')
+        : null,
+      totalDisplay: formatDualCurrencyTotals(totalEur, totalMdl, lang, hasPriceFrom),
+      hasDiscount,
       appliedBundles,
       suggestedBundles,
     };
-  }, [entries, activeItems, activeBundles, bnmRate]);
+  }, [entries, activeItems, activeBundles, lang]);
 
   const value: CartContextValue = {
     lang,
     catalogItems: activeItems,
     bundles: activeBundles,
-    bnmRate,
-    bnmDate,
     entries,
     totalCount: calculation.totalCount,
     isOpen,
@@ -336,15 +314,10 @@ export function CartProvider({
     clearCart,
     isInCart,
     getItemQty,
-    displayCurrency,
-    setDisplayCurrency,
-    subtotalEur: calculation.subtotalEur,
-    subtotalMdl: calculation.subtotalMdl,
-    discountEur: calculation.discountEur,
-    discountMdl: calculation.discountMdl,
-    totalEur: calculation.totalEur,
-    totalMdl: calculation.totalMdl,
-    hasPriceFrom: calculation.hasPriceFrom,
+    subtotalDisplay: calculation.subtotalDisplay,
+    discountDisplay: calculation.discountDisplay,
+    totalDisplay: calculation.totalDisplay,
+    hasDiscount: calculation.hasDiscount,
     appliedBundles: calculation.appliedBundles,
     suggestedBundles: calculation.suggestedBundles,
   };

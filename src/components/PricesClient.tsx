@@ -14,15 +14,10 @@ import {
 } from 'lucide-react';
 import { CatalogData, CatalogItem } from '@/lib/types';
 import {
-  convertCurrencyAmount,
-  formatAmountNumber,
   formatPrice,
-  formatSecondaryEquivalent,
-  getCurrencyLabel,
-  getFromPrefix,
   parsePriceFields,
 } from '@/lib/formatPrice';
-import { useCart } from './CartContext';
+import { useCart, formatDualCurrencyTotals } from './CartContext';
 import styles from './PricesClient.module.css';
 
 interface PricesClientProps {
@@ -34,8 +29,6 @@ interface PricesClientProps {
 export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
   const {
     bundles,
-    bnmRate,
-    bnmDate,
     addItem,
     addBundle,
     isInCart,
@@ -60,7 +53,6 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
 
   const ui = {
     ru: {
-      bnmBadge: 'Официальный курс НБМ',
       bundlesTitle: 'Выгодные комбо-бандлы',
       bundlesSub: 'Закажите несколько услуг вместе — скидка применится в корзине автоматически',
       addBundleBtn: 'Добавить комбо в корзину',
@@ -68,7 +60,6 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
       inCart: 'В корзине',
     },
     ro: {
-      bnmBadge: 'Curs oficial BNM',
       bundlesTitle: 'Pachete Combo cu Reducere',
       bundlesSub: 'Comandați serviciile împreună — reducerea se aplică automat în coș',
       addBundleBtn: 'Adaugă combo în coș',
@@ -76,7 +67,6 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
       inCart: 'În coș',
     },
     en: {
-      bnmBadge: 'Official BNM Rate',
       bundlesTitle: 'Signature Combo Bundles',
       bundlesSub: 'Book paired services together — bundle savings apply automatically in your cart',
       addBundleBtn: 'Add Bundle to Cart',
@@ -127,14 +117,13 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
     try {
       const itemTitle = getLoc(selectedItem.title);
       const displayPrice = formatPrice(selectedItem, lang);
-      const eq = formatSecondaryEquivalent(selectedItem, bnmRate, 'ru');
       const res = await fetch('/api/leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: bookingForm.name,
           phone: bookingForm.phone,
-          message: `Бронирование: ${itemTitle} (${displayPrice}${eq ? ` / ${eq}` : ''}). Дата: ${bookingForm.date || 'Не указана'}. Пожелания: ${bookingForm.notes || 'Нет'}`,
+          message: `Бронирование: ${itemTitle} (${displayPrice}). Дата: ${bookingForm.date || 'Не указана'}. Пожелания: ${bookingForm.notes || 'Нет'}`,
           service: `${itemTitle} (${displayPrice})`,
         }),
       });
@@ -167,14 +156,6 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
           {dict.subtitle ||
             'Прозрачные цены на декор, фотозоны и организацию ваших главных событий'}
         </p>
-        {bnmRate > 0 && (
-          <div className={styles.bnmHeaderBadge}>
-            <span>
-              {ui.bnmBadge}: <strong>1 € = {bnmRate.toFixed(2)} {getCurrencyLabel('MDL', lang)}</strong>
-              {bnmDate ? ` · ${bnmDate}` : ''}
-            </span>
-          </div>
-        )}
       </motion.div>
 
       {/* Combo Bundles Showcase */}
@@ -196,21 +177,17 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
           <div className={styles.bundlesGrid}>
             {activeBundlesWithItems.map(({ bundle, included }) => {
               let origEur = 0;
+              let origMdl = 0;
               let anyFrom = false;
               for (const it of included) {
                 const parsed = parsePriceFields(it.price, it.currency, it.priceFrom);
                 if (parsed.priceFrom) anyFrom = true;
-                origEur += convertCurrencyAmount(
-                  parsed.numericAmount,
-                  parsed.currency,
-                  'EUR',
-                  bnmRate
-                );
+                if (parsed.currency === 'MDL') origMdl += parsed.numericAmount;
+                else origEur += parsed.numericAmount;
               }
               const pct = Math.max(1, Math.min(90, Number(bundle.discountPercent) || 10));
               const newEur = Math.round(origEur * (1 - pct / 100) * 100) / 100;
-              const newMdl = Math.round(newEur * bnmRate);
-              const fromLabel = anyFrom ? `${getFromPrefix(lang)} ` : '';
+              const newMdl = Math.round(origMdl * (1 - pct / 100));
 
               return (
                 <div key={bundle.id} className={styles.bundleCard}>
@@ -254,22 +231,14 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
 
                   <div className={styles.bundlePriceRow}>
                     <div>
-                      {origEur > 0 && (
+                      {(origEur > 0 || origMdl > 0) && (
                         <div className={styles.bundleOldPrice}>
-                          {fromLabel}
-                          {formatAmountNumber(Math.round(origEur))} €
+                          {formatDualCurrencyTotals(origEur, origMdl, lang, anyFrom)}
                         </div>
                       )}
                       <div className={styles.bundleNewPrice}>
-                        {fromLabel}
-                        {formatAmountNumber(newEur)} €
+                        {formatDualCurrencyTotals(newEur, newMdl, lang, anyFrom)}
                       </div>
-                      {newMdl > 0 && (
-                        <div className={styles.bundleMdlEq}>
-                          ≈ {fromLabel}
-                          {formatAmountNumber(newMdl)} {getCurrencyLabel('MDL', lang)}
-                        </div>
-                      )}
                     </div>
 
                     <button
@@ -320,7 +289,6 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
             const categoryName = category ? getLoc(category.name) : '';
             const title = getLoc(item.title);
             const desc = getLoc(item.description);
-            const secondaryEq = formatSecondaryEquivalent(item, bnmRate, lang);
             const inCart = isInCart(item.id);
             const qty = getItemQty(item.id);
 
@@ -357,10 +325,9 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                     <span className={styles.cardCategory}>{categoryName}</span>
                   )}
                   <h3 className={styles.cardTitle}>{title}</h3>
-                  <div className={styles.priceTag}>{formatPrice(item, lang)}</div>
-                  {secondaryEq && (
-                    <div className={styles.priceSecondary}>{secondaryEq}</div>
-                  )}
+                  <div className={styles.priceTag} style={{ marginBottom: '1rem' }}>
+                    {formatPrice(item, lang)}
+                  </div>
                   <p className={styles.cardDesc}>{desc}</p>
 
                   {item.features && item.features.length > 0 && (
@@ -452,10 +419,6 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                   </h3>
                   <div className={styles.modalItemName}>
                     {getLoc(selectedItem.title)} — {formatPrice(selectedItem, lang)}
-                    {(() => {
-                      const eq = formatSecondaryEquivalent(selectedItem, bnmRate, lang);
-                      return eq ? ` (${eq})` : '';
-                    })()}
                   </div>
 
                   {errorMsg && (
