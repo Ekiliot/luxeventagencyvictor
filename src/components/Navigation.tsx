@@ -55,25 +55,12 @@ export function Navigation({ lang, dict }: { lang: string, dict: any }) {
 
   return (
     <>
-      {/* SVG filter for the liquid glass effect */}
-      <svg style={{ display: 'none' }}>
-        <filter id="glass-distortion">
-          <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="1" result="noise" />
-          <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-      </svg>
-
-      <motion.header 
+      <motion.header
         className={styles.liquidGlassWrapper}
         variants={navVariants}
         initial="hidden"
         animate="visible"
       >
-        {/* Liquid Glass Layers */}
-        <div className={styles.liquidGlassEffect}></div>
-        <div className={styles.liquidGlassTint}></div>
-        <div className={styles.liquidGlassShine}></div>
-
         <div className={styles.container}>
           <nav className={styles.nav}>
             <motion.div variants={itemVariants}>

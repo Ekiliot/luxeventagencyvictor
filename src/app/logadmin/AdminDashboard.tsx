@@ -219,12 +219,14 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     priceFrom: '' | 'true' | 'false';
     priceMode: 'none' | 'percent' | 'fixed';
     priceValue: string;
+    costValue: string;
   }>({
     categoryId: '',
     currency: '',
     priceFrom: '',
     priceMode: 'none',
     priceValue: '',
+    costValue: '',
   });
 
   const [portfolioModalOpen, setPortfolioModalOpen] = useState(false);
@@ -953,9 +955,23 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     const dateMatch = lead.message?.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
     const haystack = `${lead.service || ''}\n${lead.message || ''}`.toLowerCase();
 
-    // 1. Match catalog positions mentioned in the lead (with quantities for cart orders)
-    const matched: Array<{ item: CatalogItem; qty: number }> = [];
-    for (const item of catalog.items || []) {
+    // 1. Match catalog positions mentioned in the lead (longest titles first, with quantities for cart orders)
+    const matched = new Map<string, { item: CatalogItem; qty: number }>();
+    const sortedItems = [...(catalog.items || [])].sort((a, b) => {
+      const lenA = Math.max(
+        a.title?.ru?.length || 0,
+        a.title?.ro?.length || 0,
+        a.title?.en?.length || 0
+      );
+      const lenB = Math.max(
+        b.title?.ru?.length || 0,
+        b.title?.ro?.length || 0,
+        b.title?.en?.length || 0
+      );
+      return lenB - lenA;
+    });
+
+    for (const item of sortedItems) {
       const titles = [item.title?.ru, item.title?.ro, item.title?.en]
         .map((s) => (s || '').trim().toLowerCase())
         .filter(Boolean);
@@ -963,13 +979,39 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       if (!title) continue;
       const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const qtyMatch = haystack.match(new RegExp(`${escaped}\\s*[×x]\\s*(\\d+)`));
-      matched.push({ item, qty: qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1 });
+      matched.set(item.id, { item, qty: qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1 });
     }
 
-    // 2. Budget: totals written in the lead service line, else sum of matched catalog prices
+    // 1b. Match bundles mentioned in the lead (e.g. direct bundle booking or cart combo)
+    const matchedBundles: BundleItem[] = [];
+    for (const b of bundles || []) {
+      const bTitles = [b.title?.ru, b.title?.ro, b.title?.en]
+        .map((s) => (s || '').trim().toLowerCase())
+        .filter(Boolean);
+      if (bTitles.some((tt) => haystack.includes(tt))) {
+        matchedBundles.push(b);
+        // If items inside this bundle weren't listed individually (direct bundle booking), expand them
+        const hasAnyMember = b.itemIds.some((id) => matched.has(id));
+        const hasExplicitBundleCost =
+          parseFloat(String(b.cost || '').replace(/\s+/g, '').replace(',', '.')) > 0;
+        if (!hasAnyMember && !hasExplicitBundleCost) {
+          for (const itemId of b.itemIds) {
+            const catItem = (catalog.items || []).find((it) => it.id === itemId);
+            if (catItem && !matched.has(catItem.id)) {
+              matched.set(catItem.id, { item: catItem, qty: 1 });
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Budget: totals written in the lead service line, else sum of matched catalog prices / bundles
     let sums = sumAmountsInText(lead.service || '');
     if (sums.eur === 0 && sums.mdl === 0) {
-      for (const { item, qty } of matched) {
+      sums = sumAmountsInText(lead.message || '');
+    }
+    if (sums.eur === 0 && sums.mdl === 0) {
+      for (const { item, qty } of matched.values()) {
         const p = parsePriceFields(item.price, item.currency, item.priceFrom);
         if (p.currency === 'MDL') sums.mdl += p.numericAmount * qty;
         else sums.eur += p.numericAmount * qty;
@@ -988,14 +1030,32 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
         ) / 100;
     }
 
-    // 3. Expenses: cost price (себестоимость) from the price list × quantity, in budget currency
+    // 3. Expenses: cost price (себестоимость) of matched boxes + any explicit bundle cost
     let expensesAmount = 0;
-    for (const { item, qty } of matched) {
+    for (const { item, qty } of matched.values()) {
       const costNum = parseFloat(String(item.cost || '').replace(/\s+/g, '').replace(',', '.'));
       if (!Number.isFinite(costNum) || costNum <= 0) continue;
       const itemCurrency = parsePriceFields(item.price, item.currency, item.priceFrom).currency;
       expensesAmount += convertCurrencyAmount(costNum * qty, itemCurrency, budgetCurrency, eurToMdlRate);
     }
+
+    // Apply explicit bundle cost if bundle wasn't itemized by individual item costs
+    for (const b of matchedBundles) {
+      const bCostNum = parseFloat(String(b.cost || '').replace(/\s+/g, '').replace(',', '.'));
+      if (!Number.isFinite(bCostNum) || bCostNum <= 0) continue;
+      const bItemsHaveCost = b.itemIds.some((id) => {
+        const it = (catalog.items || []).find((x) => x.id === id);
+        return it && parseFloat(String(it.cost || '').replace(/\s+/g, '').replace(',', '.')) > 0;
+      });
+      if (!bItemsHaveCost) {
+        const firstIt = (catalog.items || []).find((x) => x.id === b.itemIds[0]);
+        const bCurr: Currency = firstIt
+          ? parsePriceFields(firstIt.price, firstIt.currency, firstIt.priceFrom).currency
+          : budgetCurrency;
+        expensesAmount += convertCurrencyAmount(bCostNum, bCurr, budgetCurrency, eurToMdlRate);
+      }
+    }
+
     expensesAmount = Math.round(expensesAmount * 100) / 100;
 
     setConvertingLeadId(lead.id);
@@ -1934,6 +1994,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       description: { ru: '', ro: '', en: '' },
       itemIds: defaultSelected,
       discountPercent: 15,
+      cost: '',
       badge: '-15% КОМБО',
       order: bundles.length + 1,
       active: true,
@@ -2044,6 +2105,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       },
       itemIds: selectedIds,
       discountPercent: pct,
+      cost: editingBundle.cost ?? '',
       badge: editingBundle.badge || `-${pct}%`,
       order: Number(editingBundle.order) || 1,
       active: editingBundle.active !== false,
@@ -2177,6 +2239,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
         if (bulkCatalogForm.currency) upd.currency = bulkCatalogForm.currency;
         if (bulkCatalogForm.priceFrom === 'true') upd.priceFrom = true;
         if (bulkCatalogForm.priceFrom === 'false') upd.priceFrom = false;
+        if (bulkCatalogForm.costValue.trim()) upd.cost = bulkCatalogForm.costValue.trim();
 
         if (bulkCatalogForm.priceMode === 'fixed' && bulkCatalogForm.priceValue.trim()) {
           upd.price = bulkCatalogForm.priceValue.trim();
@@ -2220,6 +2283,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
         priceFrom: '',
         priceMode: 'none',
         priceValue: '',
+        costValue: '',
       });
       showToast(t.toasts.itemSaved);
     } finally {
@@ -4293,6 +4357,19 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                               ) : null;
                             })()}
                           </div>
+                          {item.cost && Number(item.cost) > 0 && (
+                            <div
+                              style={{
+                                fontSize: '0.76rem',
+                                color: '#34d399',
+                                fontWeight: 600,
+                                marginBottom: '0.35rem',
+                              }}
+                            >
+                              {lang === 'ro' ? 'Cost:' : 'Себест.:'} {item.cost}{' '}
+                              {parsed.currency === 'MDL' ? t.dashboard.mdlUnit : '€'}
+                            </div>
+                          )}
                           <p className={styles.catalogDesc}>{descStr}</p>
 
                           <div className={styles.catalogActions}>
@@ -5215,6 +5292,33 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                             <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
                               ≈ {formatAmountNumber(eqSecondary)} {secondaryUnit}
                             </span>
+                            {(() => {
+                              const explicitCost = parseFloat(String(b.cost || '').replace(',', '.'));
+                              let boxesCost = 0;
+                              for (const it of included) {
+                                const c = parseFloat(String(it.cost || '').replace(',', '.'));
+                                if (!Number.isFinite(c) || c <= 0) continue;
+                                const itCurr = parsePriceFields(it.price, it.currency, it.priceFrom).currency;
+                                boxesCost += convertCurrencyAmount(
+                                  c,
+                                  itCurr,
+                                  isPureMdl ? 'MDL' : 'EUR',
+                                  eurToMdlRate
+                                );
+                              }
+                              const totalCost =
+                                boxesCost > 0
+                                  ? Math.round(boxesCost * 100) / 100
+                                  : Number.isFinite(explicitCost) && explicitCost > 0
+                                    ? explicitCost
+                                    : 0;
+                              return totalCost > 0 ? (
+                                <div style={{ width: '100%', fontSize: '0.75rem', color: '#34d399', fontWeight: 600 }}>
+                                  {lang === 'ro' ? 'Cost pachet:' : 'Себест. комплекта:'}{' '}
+                                  {formatAmountNumber(totalCost)} {primaryUnit}
+                                </div>
+                              ) : null;
+                            })()}
                           </div>
 
                           <div className={styles.catalogActions}>
@@ -7257,6 +7361,22 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
               })()}
 
               <div className={styles.formField}>
+                <label className={styles.formLabel}>
+                  {lang === 'ro'
+                    ? 'Cost de producție pachet (opțional — altfel se sumează costurile boxurilor)'
+                    : 'Себестоимость бандла (необязательно — иначе суммируется из боксов)'}
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className={styles.formInput}
+                  placeholder="200"
+                  value={editingBundle.cost || ''}
+                  onChange={(e) => setEditingBundle({ ...editingBundle, cost: e.target.value })}
+                />
+              </div>
+
+              <div className={styles.formField}>
                 <label className={styles.formLabel}>{t.bundles.descRu}</label>
                 <textarea
                   rows={2}
@@ -7974,6 +8094,24 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                     />
                   </div>
                 )}
+              </div>
+
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>
+                  {lang === 'ro'
+                    ? 'Cost de producție (lăsați gol pentru a nu modifica)'
+                    : 'Себестоимость (оставьте пустым, чтобы не менять)'}
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className={styles.formInput}
+                  placeholder="120"
+                  value={bulkCatalogForm.costValue}
+                  onChange={(e) =>
+                    setBulkCatalogForm({ ...bulkCatalogForm, costValue: e.target.value })
+                  }
+                />
               </div>
 
               <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.1rem' }}>

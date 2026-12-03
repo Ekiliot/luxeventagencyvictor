@@ -76,6 +76,7 @@ export interface BundleItem {
   description: LocalizedString;
   itemIds: string[]; // IDs of CatalogItem included in the bundle
   discountPercent: number; // e.g. 15 means 15% off combined items price
+  cost?: string; // Опциональная себестоимость бандла (иначе считается как сумма себестоимостей товаров)
   badge?: string;
   order: number;
   active: boolean;

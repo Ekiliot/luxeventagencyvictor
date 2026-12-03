@@ -51,6 +51,7 @@ export async function POST(request: NextRequest) {
       },
       itemIds: body.itemIds,
       discountPercent: Number(body.discountPercent) || 10,
+      cost: body.cost !== undefined ? String(body.cost) : '',
       badge: body.badge || `-${Number(body.discountPercent) || 10}%`,
       order: Number(body.order) || 1,
       active: body.active !== false,

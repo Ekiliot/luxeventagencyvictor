@@ -471,13 +471,12 @@ export async function deleteCatalogCategory(id: string): Promise<boolean> {
   return true;
 }
 
-// --- ITEM COST PRICES (себестоимость) — stored in app_settings, no SQL migration required ---
-async function readItemCosts(): Promise<Record<string, string>> {
+async function readSettingsMap(settingKey: string): Promise<Record<string, string>> {
   try {
     const { data, error } = await supabase
       .from('app_settings')
       .select('value')
-      .eq('key', 'item_costs')
+      .eq('key', settingKey)
       .maybeSingle();
     if (!error && data?.value && typeof data.value === 'object') {
       return data.value as Record<string, string>;
@@ -488,27 +487,42 @@ async function readItemCosts(): Promise<Record<string, string>> {
   return {};
 }
 
-async function applyItemCosts(items: CatalogItem[]): Promise<CatalogItem[]> {
-  const costs = await readItemCosts();
-  return items.map((i) =>
-    costs[i.id] !== undefined && costs[i.id] !== '' ? { ...i, cost: costs[i.id] } : i
-  );
-}
-
-async function setItemCost(id: string, cost: string): Promise<void> {
-  const costs = await readItemCosts();
+async function writeSettingsKey(settingKey: string, id: string, cost: string): Promise<void> {
+  const costs = await readSettingsMap(settingKey);
   const clean = String(cost ?? '').trim();
   if (clean) costs[id] = clean;
   else delete costs[id];
   try {
     await supabase.from('app_settings').upsert({
-      key: 'item_costs',
+      key: settingKey,
       value: costs,
       updated_at: new Date().toISOString(),
     });
   } catch {
     // ignore
   }
+}
+
+async function applyItemCosts(items: CatalogItem[]): Promise<CatalogItem[]> {
+  const costs = await readSettingsMap('item_costs');
+  return items.map((i) =>
+    costs[i.id] !== undefined && costs[i.id] !== '' ? { ...i, cost: costs[i.id] } : i
+  );
+}
+
+async function setItemCost(id: string, cost: string): Promise<void> {
+  await writeSettingsKey('item_costs', id, cost);
+}
+
+async function applyBundleCosts(bundles: BundleItem[]): Promise<BundleItem[]> {
+  const costs = await readSettingsMap('bundle_costs');
+  return bundles.map((b) =>
+    costs[b.id] !== undefined && costs[b.id] !== '' ? { ...b, cost: costs[b.id] } : b
+  );
+}
+
+async function setBundleCost(id: string, cost: string): Promise<void> {
+  await writeSettingsKey('bundle_costs', id, cost);
 }
 
 export async function addCatalogItem(item: Omit<CatalogItem, 'id'>): Promise<CatalogItem> {
@@ -1514,7 +1528,7 @@ export async function getBundles(): Promise<BundleItem[]> {
       .order('order_index', { ascending: true });
 
     if (!error && Array.isArray(data) && data.length > 0) {
-      return data.map((b: any) => ({
+      const mapped = data.map((b: any) => ({
         id: b.id,
         title: {
           ru: b.title_ru || '',
@@ -1532,6 +1546,7 @@ export async function getBundles(): Promise<BundleItem[]> {
         order: b.order_index || 0,
         active: b.active !== false,
       }));
+      return applyBundleCosts(mapped);
     }
   } catch {
     // fallback
@@ -1541,10 +1556,10 @@ export async function getBundles(): Promise<BundleItem[]> {
   try {
     const raw = await fs.readFile(BUNDLES_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : DEFAULT_BUNDLES;
+    return applyBundleCosts(Array.isArray(parsed) ? parsed : DEFAULT_BUNDLES);
   } catch {
     await fs.writeFile(BUNDLES_FILE, JSON.stringify(DEFAULT_BUNDLES, null, 2), 'utf-8').catch(() => {});
-    return DEFAULT_BUNDLES;
+    return applyBundleCosts(DEFAULT_BUNDLES);
   }
 }
 
@@ -1564,6 +1579,7 @@ export async function addBundle(bundle: Omit<BundleItem, 'id'>): Promise<BundleI
     },
     itemIds: Array.isArray(bundle.itemIds) ? bundle.itemIds : [],
     discountPercent: Math.max(1, Math.min(90, Number(bundle.discountPercent) || 10)),
+    ...(bundle.cost !== undefined ? { cost: bundle.cost } : {}),
     badge: bundle.badge || `-${Number(bundle.discountPercent) || 10}%`,
     order: bundle.order || 1,
     active: bundle.active !== false,
@@ -1594,6 +1610,7 @@ export async function addBundle(bundle: Omit<BundleItem, 'id'>): Promise<BundleI
     items.push(newBundle);
   }
   await fs.writeFile(BUNDLES_FILE, JSON.stringify(items, null, 2), 'utf-8').catch(() => {});
+  if (bundle.cost !== undefined) await setBundleCost(newId, bundle.cost);
   return newBundle;
 }
 
@@ -1631,6 +1648,7 @@ export async function updateBundle(
 
   items[idx] = { ...items[idx], ...updates };
   await fs.writeFile(BUNDLES_FILE, JSON.stringify(items, null, 2), 'utf-8').catch(() => {});
+  if (updates.cost !== undefined) await setBundleCost(id, updates.cost);
   return items[idx];
 }
 
