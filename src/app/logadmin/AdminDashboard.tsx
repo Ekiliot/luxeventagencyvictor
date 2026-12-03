@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   LayoutDashboard,
@@ -213,8 +213,11 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBlocked, setPushBlocked] = useState(false);
   const [pushDevicesCount, setPushDevicesCount] = useState(0);
+  const [pushSupabaseReady, setPushSupabaseReady] = useState(true);
+  const [pushStatusNote, setPushStatusNote] = useState('');
   const [pushBusy, setPushBusy] = useState(false);
   const [isIosDevice, setIsIosDevice] = useState(false);
+  const knownLeadIdsRef = useRef<Set<string> | null>(null);
 
   const t = adminDict[lang] || adminDict.ru;
   const dateLocale = lang === 'ro' ? 'ro-RO' : 'ru-RU';
@@ -326,6 +329,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       if (res.ok) {
         const data = await res.json();
         setPushDevicesCount(Number(data.subscriptionsCount) || 0);
+        setPushSupabaseReady(data.supabaseReady !== false);
       }
     } catch {
       // ignore
@@ -336,9 +340,66 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     syncPushStatus();
   }, [syncPushStatus]);
 
+  const showLocalBrowserAlert = useCallback(async (title: string, body: string) => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.ready;
+        await reg.showNotification(title, {
+          body,
+          icon: '/decor.png',
+          badge: '/decor.png',
+          tag: 'luxe-live-' + Date.now(),
+        });
+        return;
+      }
+    } catch {
+      // fallback to Notification constructor
+    }
+    try {
+      new Notification(title, { body, icon: '/decor.png' });
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Poll for new incoming leads every 15s while admin panel is open so orders always alert live
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch('/api/admin/leads');
+        if (!res.ok) return;
+        const data = await res.json();
+        const freshLeads: Lead[] = data.leads || [];
+        if (knownLeadIdsRef.current === null) {
+          knownLeadIdsRef.current = new Set(freshLeads.map((l) => l.id));
+          return;
+        }
+        const newlyArrived = freshLeads.filter((l) => !knownLeadIdsRef.current!.has(l.id));
+        if (newlyArrived.length > 0) {
+          for (const l of newlyArrived) {
+            knownLeadIdsRef.current.add(l.id);
+          }
+          setLeads(freshLeads);
+          const first = newlyArrived[0];
+          showToast(`Новая заявка: ${first.name} (${first.phone})`);
+          showLocalBrowserAlert(
+            `Новая заявка: ${first.name}`,
+            `${first.phone} — ${first.service || 'Новый заказ с сайта'}`
+          );
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [showToast, showLocalBrowserAlert]);
+
   const handleEnablePush = async () => {
     if (!pushSupported) return;
     setPushBusy(true);
+    setPushStatusNote('');
     try {
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') {
@@ -355,14 +416,18 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       if (!keyData?.publicKey) {
         throw new Error('Missing VAPID public key');
       }
+      setPushSupabaseReady(keyData.supabaseReady !== false);
 
+      // Re-subscribe cleanly so browser always uses the server's current VAPID key
       const existing = await reg.pushManager.getSubscription();
-      const sub =
-        existing ||
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
-        }));
+      if (existing) {
+        await existing.unsubscribe().catch(() => {});
+      }
+
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+      });
 
       const saveRes = await fetch('/api/admin/push', {
         method: 'POST',
@@ -371,12 +436,22 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       });
 
       if (saveRes.ok) {
+        const saveData = await saveRes.json();
         setPushEnabled(true);
+        if (saveData?.persistedToSupabase === false) {
+          setPushSupabaseReady(false);
+          setPushStatusNote(
+            lang === 'ro'
+              ? 'Atenție: tabelele push_subscriptions / app_settings lipsesc în Supabase. Rulați supabase-schema.sql pentru notificări în fundal.'
+              : 'Внимание: в Supabase не созданы таблицы push_subscriptions и app_settings. Выполните supabase-schema.sql в SQL Editor, чтобы уведомления приходили даже при закрытой вкладке.'
+          );
+        }
         await syncPushStatus();
         showToast(t.push.enabledToast);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Enable push error:', err);
+      setPushStatusNote(err?.message || 'Push error');
     } finally {
       setPushBusy(false);
     }
@@ -384,6 +459,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
 
   const handleDisablePush = async () => {
     setPushBusy(true);
+    setPushStatusNote('');
     try {
       if ('serviceWorker' in navigator) {
         const reg = await navigator.serviceWorker.ready;
@@ -408,17 +484,30 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
 
   const handleTestPush = async () => {
     setPushBusy(true);
+    setPushStatusNote('');
     try {
       const res = await fetch('/api/admin/push', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'test' }),
       });
+      const data = await res.json();
       if (res.ok) {
-        showToast(t.push.testSentToast);
+        if ((data.sent || 0) > 0) {
+          showToast(`${t.push.testSentToast} (${data.sent})`);
+        } else {
+          const msg =
+            data.lastError ||
+            (lang === 'ro'
+              ? 'Nu s-au găsit abonamente salvate în Supabase. Verificați supabase-schema.sql și reactivați notificările.'
+              : 'Нет сохранённых подписок в базе Supabase (0 отправлено). Выполните supabase-schema.sql в Supabase и нажмите «Включить уведомления» повторно.');
+          setPushStatusNote(msg);
+          showToast(msg);
+        }
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Test push error:', err);
+      setPushStatusNote(err?.message || 'Test error');
     } finally {
       setPushBusy(false);
     }
@@ -477,7 +566,13 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
 
       if (leadsRes.ok) {
         const data = await leadsRes.json();
-        setLeads(data.leads || []);
+        const loadedLeads: Lead[] = data.leads || [];
+        setLeads(loadedLeads);
+        if (knownLeadIdsRef.current === null) {
+          knownLeadIdsRef.current = new Set(loadedLeads.map((l) => l.id));
+        } else {
+          for (const l of loadedLeads) knownLeadIdsRef.current.add(l.id);
+        }
       }
       if (clientsRes.ok) {
         const data = await clientsRes.json();
@@ -6081,6 +6176,26 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
 
             {(isIosDevice || !pushSupported) && (
               <div className={styles.iosPushHint}>{t.push.iosHint}</div>
+            )}
+
+            {(!pushSupabaseReady || pushStatusNote) && (
+              <div
+                style={{
+                  padding: '0.85rem 1rem',
+                  borderRadius: '12px',
+                  background: 'rgba(245, 158, 11, 0.12)',
+                  border: '1px solid rgba(245, 158, 11, 0.38)',
+                  color: '#fde68a',
+                  fontSize: '0.8rem',
+                  lineHeight: 1.5,
+                  marginBottom: '1rem',
+                }}
+              >
+                {pushStatusNote ||
+                  (lang === 'ro'
+                    ? '⚠️ Tabelele push_subscriptions și app_settings nu sunt încă create în Supabase. Executați supabase-schema.sql în Supabase SQL Editor, apoi reactivați notificările.'
+                    : '⚠️ Таблицы push_subscriptions и app_settings ещё не созданы в Supabase. Выполните файл supabase-schema.sql в Supabase → SQL Editor, затем переподключите уведомления.')}
+              </div>
             )}
 
             <div className={styles.pushStatusBox}>

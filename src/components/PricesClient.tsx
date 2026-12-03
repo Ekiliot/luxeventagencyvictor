@@ -341,26 +341,27 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                     </ul>
                   )}
 
-                  <div className={styles.cardActions}>
+                  <div className={styles.ticketAction}>
+                    <button
+                      type="button"
+                      onClick={() => openBooking(item)}
+                      className={styles.ticketTopBtn}
+                    >
+                      <span>{dict.orderBtn || 'Оставить заявку'}</span>
+                      <ArrowRight size={15} />
+                    </button>
+
+                    <div className={styles.ticketTearLine} aria-hidden="true" />
+
                     <button
                       type="button"
                       onClick={() => (inCart ? openCart() : addItem(item.id, false))}
-                      className={`${styles.cartAddBtn} ${inCart ? styles.cartAddedBtn : ''}`}
+                      className={`${styles.ticketStubBtn} ${inCart ? styles.ticketStubAdded : ''}`}
                     >
                       {inCart ? <Check size={15} /> : <ShoppingBag size={15} />}
                       <span>
                         {inCart ? `${ui.inCart} (${qty})` : ui.addToCart}
                       </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => openBooking(item)}
-                      className={styles.orderBtn}
-                      style={{ flex: 1.15, padding: '0.92rem 1.15rem', fontSize: '0.8rem' }}
-                    >
-                      <span>{dict.orderBtn || 'Оставить заявку'}</span>
-                      <ArrowRight size={14} />
                     </button>
                   </div>
                 </div>

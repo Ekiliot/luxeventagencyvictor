@@ -307,23 +307,29 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                   </div>
                   <p className={styles.desc}>{descStr}</p>
 
-                  <div className={styles.cardActions}>
-                    <button
-                      type="button"
-                      onClick={() => (inCart ? openCart() : addItem(item.id, false))}
-                      className={`${styles.cartBtn} ${inCart ? styles.cartBtnActive : ''}`}
-                      aria-label="Add to cart"
-                    >
-                      {inCart ? <Check size={14} /> : <ShoppingBag size={14} />}
-                    </button>
+                  <div className={styles.ticketAction}>
                     <button
                       type="button"
                       onClick={() => openBooking(item)}
-                      className={styles.bookBtn}
-                      style={{ flex: 1 }}
+                      className={styles.ticketTopBtn}
                     >
                       <span>{dict?.orderBtn || 'Забронировать'}</span>
                       <ArrowRight size={14} />
+                    </button>
+
+                    <div className={styles.ticketTearLine} aria-hidden="true" />
+
+                    <button
+                      type="button"
+                      onClick={() => (inCart ? openCart() : addItem(item.id, false))}
+                      className={`${styles.ticketStubBtn} ${inCart ? styles.ticketStubAdded : ''}`}
+                    >
+                      {inCart ? <Check size={14} /> : <ShoppingBag size={14} />}
+                      <span>
+                        {inCart
+                          ? ({ ru: 'В корзине', ro: 'În coș', en: 'In Cart' }[lang] || 'В корзине')
+                          : ({ ru: 'Добавить в корзину', ro: 'Adaugă în coș', en: 'Add to Cart' }[lang] || 'В корзину')}
+                      </span>
                     </button>
                   </div>
                 </div>

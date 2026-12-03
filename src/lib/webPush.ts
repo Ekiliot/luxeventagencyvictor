@@ -19,7 +19,30 @@ async function ensureDir() {
   try {
     await fs.mkdir(DATA_DIR, { recursive: true });
   } catch {
-    // ignore
+    // ignore on read-only serverless FS
+  }
+}
+
+/**
+ * Checks whether the Supabase push tables exist and are writable.
+ */
+export async function checkPushSupabaseReady(): Promise<{ ready: boolean; error?: string }> {
+  try {
+    const { error: subErr } = await supabase
+      .from('push_subscriptions')
+      .select('id')
+      .limit(1);
+    if (subErr) return { ready: false, error: subErr.message };
+
+    const { error: setErr } = await supabase
+      .from('app_settings')
+      .select('key')
+      .limit(1);
+    if (setErr) return { ready: false, error: setErr.message };
+
+    return { ready: true };
+  } catch (err: any) {
+    return { ready: false, error: err?.message || 'Supabase error' };
   }
 }
 
@@ -43,7 +66,7 @@ export async function getOrCreateVapidKeys(): Promise<VapidKeys> {
       .from('app_settings')
       .select('value')
       .eq('key', 'vapid_keys')
-      .single();
+      .maybeSingle();
 
     if (!error && data?.value?.publicKey && data?.value?.privateKey) {
       cachedVapid = {
@@ -56,13 +79,22 @@ export async function getOrCreateVapidKeys(): Promise<VapidKeys> {
     // ignore
   }
 
-  // 2. Check local file
+  // 2. Check local file (works in local dev)
   await ensureDir();
   try {
     const raw = await fs.readFile(VAPID_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
     if (parsed?.publicKey && parsed?.privateKey) {
       cachedVapid = parsed;
+      // Also mirror to Supabase if table exists
+      await supabase
+        .from('app_settings')
+        .upsert({
+          key: 'vapid_keys',
+          value: parsed,
+          updated_at: new Date().toISOString(),
+        })
+        .then(() => {}, () => {});
       return parsed;
     }
   } catch {
@@ -94,7 +126,7 @@ export async function getPushSubscriptions(): Promise<PushSubscriptionRecord[]> 
       .select('*')
       .order('created_at', { ascending: false });
 
-    if (!error && Array.isArray(data) && data.length > 0) {
+    if (!error && Array.isArray(data)) {
       return data.map((row: any) => ({
         id: row.id,
         endpoint: row.endpoint,
@@ -104,7 +136,7 @@ export async function getPushSubscriptions(): Promise<PushSubscriptionRecord[]> 
       }));
     }
   } catch {
-    // fallback
+    // fallback to local file
   }
 
   await ensureDir();
@@ -120,7 +152,7 @@ export async function getPushSubscriptions(): Promise<PushSubscriptionRecord[]> 
 export async function savePushSubscription(
   sub: { endpoint: string; keys: { p256dh: string; auth: string } },
   userAgent?: string
-): Promise<void> {
+): Promise<{ persistedToSupabase: boolean; error?: string }> {
   const id = `push_${Buffer.from(sub.endpoint).toString('base64url').slice(-24)}`;
   const record: PushSubscriptionRecord = {
     id,
@@ -130,8 +162,11 @@ export async function savePushSubscription(
     createdAt: new Date().toISOString(),
   };
 
+  let persistedToSupabase = false;
+  let dbError: string | undefined;
+
   try {
-    await supabase.from('push_subscriptions').upsert(
+    const { error } = await supabase.from('push_subscriptions').upsert(
       {
         id,
         endpoint: sub.endpoint,
@@ -140,15 +175,26 @@ export async function savePushSubscription(
       },
       { onConflict: 'endpoint' }
     );
-  } catch {
-    // fallback
+    if (!error) {
+      persistedToSupabase = true;
+    } else {
+      dbError = error.message;
+    }
+  } catch (err: any) {
+    dbError = err?.message || 'Supabase upsert failed';
   }
 
   await ensureDir();
-  const existing = await getPushSubscriptions();
-  const filtered = existing.filter((s) => s.endpoint !== sub.endpoint);
-  filtered.unshift(record);
-  await fs.writeFile(SUBS_FILE, JSON.stringify(filtered, null, 2), 'utf-8').catch(() => {});
+  try {
+    const existing = await getPushSubscriptions();
+    const filtered = existing.filter((s) => s.endpoint !== sub.endpoint);
+    filtered.unshift(record);
+    await fs.writeFile(SUBS_FILE, JSON.stringify(filtered, null, 2), 'utf-8');
+  } catch {
+    // ignore on read-only serverless FS
+  }
+
+  return { persistedToSupabase, error: dbError };
 }
 
 export async function removePushSubscription(endpoint: string): Promise<void> {
@@ -159,9 +205,13 @@ export async function removePushSubscription(endpoint: string): Promise<void> {
   }
 
   await ensureDir();
-  const existing = await getPushSubscriptions();
-  const filtered = existing.filter((s) => s.endpoint !== endpoint);
-  await fs.writeFile(SUBS_FILE, JSON.stringify(filtered, null, 2), 'utf-8').catch(() => {});
+  try {
+    const existing = await getPushSubscriptions();
+    const filtered = existing.filter((s) => s.endpoint !== endpoint);
+    await fs.writeFile(SUBS_FILE, JSON.stringify(filtered, null, 2), 'utf-8');
+  } catch {
+    // ignore
+  }
 }
 
 /**
@@ -171,7 +221,7 @@ export async function sendAdminPushNotification(payload: {
   title: string;
   body: string;
   url?: string;
-}): Promise<{ sent: number; failed: number }> {
+}): Promise<{ sent: number; failed: number; lastError?: string }> {
   const subs = await getPushSubscriptions();
   if (subs.length === 0) return { sent: 0, failed: 0 };
 
@@ -184,6 +234,7 @@ export async function sendAdminPushNotification(payload: {
 
   let sent = 0;
   let failed = 0;
+  let lastError: string | undefined;
 
   await Promise.all(
     subs.map(async (s) => {
@@ -197,11 +248,13 @@ export async function sendAdminPushNotification(payload: {
             title: payload.title,
             body: payload.body,
             url: payload.url || '/logadmin',
-          })
+          }),
+          { TTL: 86400 }
         );
         sent += 1;
       } catch (err: any) {
         failed += 1;
+        lastError = err?.body || err?.message || `HTTP ${err?.statusCode || 'error'}`;
         if (err?.statusCode === 404 || err?.statusCode === 410) {
           await removePushSubscription(s.endpoint);
         }
@@ -209,5 +262,5 @@ export async function sendAdminPushNotification(payload: {
     })
   );
 
-  return { sent, failed };
+  return { sent, failed, lastError };
 }

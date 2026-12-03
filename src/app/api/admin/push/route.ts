@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifyAdminToken } from '@/lib/db';
 import {
+  checkPushSupabaseReady,
   getOrCreateVapidKeys,
   getPushSubscriptions,
   savePushSubscription,
@@ -21,13 +22,16 @@ export async function GET() {
   }
 
   try {
-    const [vapid, subs] = await Promise.all([
+    const [dbCheck, vapid, subs] = await Promise.all([
+      checkPushSupabaseReady(),
       getOrCreateVapidKeys(),
       getPushSubscriptions(),
     ]);
     return NextResponse.json({
       publicKey: vapid.publicKey,
       subscriptionsCount: subs.length,
+      supabaseReady: dbCheck.ready,
+      supabaseError: dbCheck.error || null,
     });
   } catch (error) {
     console.error('Push GET error:', error);
@@ -58,8 +62,12 @@ export async function POST(request: NextRequest) {
     }
 
     const ua = request.headers.get('user-agent') || '';
-    await savePushSubscription(subscription, ua);
-    return NextResponse.json({ success: true });
+    const saved = await savePushSubscription(subscription, ua);
+    return NextResponse.json({
+      success: true,
+      persistedToSupabase: saved.persistedToSupabase,
+      dbError: saved.error || null,
+    });
   } catch (error) {
     console.error('Push POST error:', error);
     return NextResponse.json({ error: 'Ошибка сохранения подписки' }, { status: 500 });
@@ -72,9 +80,20 @@ export async function DELETE(request: NextRequest) {
   }
 
   try {
-    const body = await request.json();
-    if (body?.endpoint) {
-      await removePushSubscription(body.endpoint);
+    const url = new URL(request.url);
+    let endpoint = url.searchParams.get('endpoint') || '';
+
+    if (!endpoint) {
+      try {
+        const body = await request.json();
+        endpoint = body?.endpoint || '';
+      } catch {
+        // empty body is fine when endpoint is in query string
+      }
+    }
+
+    if (endpoint) {
+      await removePushSubscription(endpoint);
     }
     return NextResponse.json({ success: true });
   } catch (error) {

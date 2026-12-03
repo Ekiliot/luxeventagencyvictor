@@ -390,41 +390,108 @@
   box-shadow: 0 10px 24px rgba(13, 13, 15, 0.2);
 }
 
-/* Card Action Row */
-.cardActions {
-  display: flex;
-  gap: 0.65rem;
+/* Unified Vertical Ticket / Check Action Button */
+.ticketAction {
+  position: relative;
   margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  box-shadow: 0 12px 28px rgba(13, 13, 15, 0.12);
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease;
 }
 
-.cartAddBtn {
-  flex: 1;
-  padding: 0.92rem 1rem;
-  border-radius: 40px;
-  border: 1px solid rgba(13, 13, 15, 0.22);
-  background: rgba(255, 255, 255, 0.65);
+.ticketAction:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 36px rgba(13, 13, 15, 0.18);
+}
+
+.ticketTopBtn {
+  width: 100%;
+  padding: 0.95rem 1.25rem;
+  border: 1px solid rgba(20, 20, 22, 0.95);
+  border-bottom: none;
+  border-radius: 18px 18px 0 0;
+  background: linear-gradient(135deg, #141416 0%, #2c2c33 100%);
+  color: #ffffff;
+  font-family: 'Cinzel', serif;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  cursor: pointer;
+  transition: background 0.25s ease;
+}
+
+.ticketTopBtn:hover {
+  background: linear-gradient(135deg, #1e1e23 0%, #3a3a43 100%);
+}
+
+.ticketTearLine {
+  position: relative;
+  height: 0;
+  border-top: 1.5px dashed rgba(159, 125, 27, 0.55);
+  background: transparent;
+  z-index: 2;
+}
+
+.ticketTearLine::before,
+.ticketTearLine::after {
+  content: '';
+  position: absolute;
+  top: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #d2d2da;
+  box-shadow: inset 0 0 0 1px rgba(13, 13, 15, 0.14);
+}
+
+.ticketTearLine::before {
+  left: -7px;
+}
+
+.ticketTearLine::after {
+  right: -7px;
+}
+
+.ticketStubBtn {
+  width: 100%;
+  padding: 0.78rem 1.25rem;
+  border: 1px solid rgba(13, 13, 15, 0.16);
+  border-top: none;
+  border-radius: 0 0 18px 18px;
+  background: rgba(255, 255, 255, 0.74);
   color: var(--foreground);
   font-family: 'Cinzel', serif;
   font-size: 0.78rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  display: inline-flex;
+  letter-spacing: 0.1em;
+  display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.45rem;
-  transition: all 0.25s ease;
+  gap: 0.5rem;
+  cursor: pointer;
+  transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease;
 }
 
-.cartAddBtn:hover {
+.ticketStubBtn:hover {
   background: #ffffff;
-  border-color: var(--foreground);
 }
 
-.cartAddedBtn {
-  background: rgba(159, 125, 27, 0.16);
-  border-color: rgba(159, 125, 27, 0.55);
+.ticketStubAdded {
+  background: linear-gradient(135deg, rgba(159, 125, 27, 0.18) 0%, rgba(184, 146, 37, 0.1) 100%);
+  border-color: rgba(159, 125, 27, 0.45);
   color: #6e540d;
+}
+
+.ticketStubAdded:hover {
+  background: linear-gradient(135deg, rgba(159, 125, 27, 0.25) 0%, rgba(184, 146, 37, 0.15) 100%);
 }
 
 .cardDesc {

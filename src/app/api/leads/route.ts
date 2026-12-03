@@ -22,12 +22,19 @@ export async function POST(request: NextRequest) {
       service: service || ''
     });
 
-    // Fire-and-forget Web Push notification to all subscribed admin devices (iOS / Android / Windows)
-    sendAdminPushNotification({
-      title: `Новая заявка: ${name}`,
-      body: `${phone} — ${service || 'Обращение с сайта'}`,
-      url: '/logadmin',
-    }).catch((err) => console.error('Push notify error:', err));
+    // Await Web Push notification so Vercel Serverless doesn't kill it before delivery
+    try {
+      await Promise.race([
+        sendAdminPushNotification({
+          title: `Новая заявка: ${name}`,
+          body: `${phone} — ${service || 'Обращение с сайта'}`,
+          url: '/logadmin',
+        }),
+        new Promise((resolve) => setTimeout(resolve, 4500)),
+      ]);
+    } catch (err) {
+      console.error('Push notify error:', err);
+    }
 
     return NextResponse.json({ success: true, lead }, { status: 201 });
   } catch (error) {
