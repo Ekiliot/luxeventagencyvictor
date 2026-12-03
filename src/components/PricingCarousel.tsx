@@ -3,9 +3,28 @@
 import { useState, useRef } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeft, ChevronRight, ArrowRight, X, Loader2, CheckCircle2 } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ArrowRight,
+  X,
+  Loader2,
+  CheckCircle2,
+  ShoppingBag,
+  Check,
+  Sparkles,
+} from 'lucide-react';
 import { CatalogData, CatalogItem } from '@/lib/types';
-import { formatPrice } from '@/lib/formatPrice';
+import {
+  convertCurrencyAmount,
+  formatAmountNumber,
+  formatPrice,
+  formatSecondaryEquivalent,
+  getCurrencyLabel,
+  getFromPrefix,
+  parsePriceFields,
+} from '@/lib/formatPrice';
+import { useCart } from './CartContext';
 import styles from './PricingCarousel.module.css';
 import modalStyles from './PricesClient.module.css';
 
@@ -16,16 +35,16 @@ interface PricingCarouselProps {
 }
 
 export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
+  const { bundles, bnmRate, addItem, addBundle, isInCart, openCart } = useCart();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
-  // Booking Form State
   const [bookingForm, setBookingForm] = useState({
     name: '',
     phone: '',
     date: '',
-    notes: ''
+    notes: '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isBooked, setIsBooked] = useState(false);
@@ -38,7 +57,17 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
   };
 
   const categories = catalog.categories || [];
-  const items = (catalog.items || []).filter(item => item.active !== false);
+  const items = (catalog.items || []).filter((item) => item.active !== false);
+
+  const activeBundlesWithItems = (bundles || [])
+    .filter((b) => b.active !== false)
+    .map((b) => {
+      const included = b.itemIds
+        .map((id) => items.find((it) => it.id === id))
+        .filter(Boolean) as CatalogItem[];
+      return { bundle: b, included };
+    })
+    .filter((entry) => entry.included.length >= 2);
 
   const scroll = (direction: 'left' | 'right') => {
     if (scrollRef.current) {
@@ -65,15 +94,16 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
     try {
       const itemTitle = getLoc(selectedItem.title);
       const displayPrice = formatPrice(selectedItem, lang);
+      const eq = formatSecondaryEquivalent(selectedItem, bnmRate, 'ru');
       const res = await fetch('/api/leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: bookingForm.name,
           phone: bookingForm.phone,
-          message: `Заявка с карусели: ${itemTitle} (${displayPrice}). Дата: ${bookingForm.date || 'Не указана'}. Пожелания: ${bookingForm.notes || 'Нет'}`,
-          service: `${itemTitle} (${displayPrice})`
-        })
+          message: `Заявка с карусели: ${itemTitle} (${displayPrice}${eq ? ` / ${eq}` : ''}). Дата: ${bookingForm.date || 'Не указана'}. Пожелания: ${bookingForm.notes || 'Нет'}`,
+          service: `${itemTitle} (${displayPrice})`,
+        }),
       });
 
       const data = await res.json();
@@ -89,29 +119,47 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
     }
   };
 
-  const viewAllText = {
-    ru: 'Смотреть весь прайс-лист',
-    ro: 'Vezi toate pachetele și prețurile',
-    en: 'Explore Complete Pricing'
-  }[lang] || 'Смотреть весь прайс-лист';
+  const viewAllText =
+    {
+      ru: 'Смотреть весь прайс и комбо-пакеты',
+      ro: 'Vezi toate pachetele și ofertele combo',
+      en: 'Explore Full Pricing & Combo Bundles',
+    }[lang] || 'Смотреть весь прайс-лист';
 
-  const eyebrowText = {
-    ru: 'КОЛЛЕКЦИИ & ПРАЙС',
-    ro: 'COLECȚII & PREȚURI',
-    en: 'COLLECTIONS & PRICING'
-  }[lang] || 'КОЛЛЕКЦИИ';
+  const eyebrowText =
+    {
+      ru: 'КОЛЛЕКЦИИ & ПРАЙС',
+      ro: 'COLECȚII & PREȚURI',
+      en: 'COLLECTIONS & PRICING',
+    }[lang] || 'КОЛЛЕКЦИИ';
 
-  const headingText = {
-    ru: 'Пакеты и Цены',
-    ro: 'Pachete și Prețuri',
-    en: 'Signature Packages & Rates'
-  }[lang] || 'Пакеты и Цены';
+  const headingText =
+    {
+      ru: 'Пакеты и Цены',
+      ro: 'Pachete și Prețuri',
+      en: 'Signature Packages & Rates',
+    }[lang] || 'Пакеты и Цены';
 
-  const subtitleText = {
-    ru: 'Прозрачные тарифы на декор, фотозоны и организацию событий под ключ',
-    ro: 'Tarife transparente pentru decor, fotozone și organizarea evenimentelor',
-    en: 'Transparent rates for luxury decor, photozones, and full event planning'
-  }[lang] || 'Прозрачные тарифы';
+  const subtitleText =
+    {
+      ru: 'Прозрачные тарифы в € с автоматическим пересчётом в леи по курсу НБМ и скидками на комбо',
+      ro: 'Tarife transparente în € cu echivalent automat în lei la cursul BNM și reduceri combo',
+      en: 'Transparent EUR rates with live BNM MDL conversion and automatic bundle savings',
+    }[lang] || 'Прозрачные тарифы';
+
+  const comboLabel =
+    {
+      ru: 'ВЫГОДНОЕ КОМБО',
+      ro: 'PACHET COMBO',
+      en: 'COMBO BUNDLE',
+    }[lang] || 'КОМБО';
+
+  const addComboText =
+    {
+      ru: 'В корзину со скидкой',
+      ro: 'Adaugă combo în coș',
+      en: 'Add Bundle to Cart',
+    }[lang] || 'В корзину';
 
   return (
     <section className={styles.carouselSection}>
@@ -123,10 +171,18 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
         </div>
 
         <div className={styles.navControls}>
-          <button onClick={() => scroll('left')} className={styles.arrowBtn} aria-label="Предыдущий слайд">
+          <button
+            onClick={() => scroll('left')}
+            className={styles.arrowBtn}
+            aria-label="Предыдущий слайд"
+          >
             <ChevronLeft size={22} />
           </button>
-          <button onClick={() => scroll('right')} className={styles.arrowBtn} aria-label="Следующий слайд">
+          <button
+            onClick={() => scroll('right')}
+            className={styles.arrowBtn}
+            aria-label="Следующий слайд"
+          >
             <ChevronRight size={22} />
           </button>
         </div>
@@ -134,22 +190,128 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
 
       <div className={styles.trackContainer}>
         <div ref={scrollRef} className={styles.track}>
+          {/* Featured Combo Bundle Cards First */}
+          {activeBundlesWithItems.map(({ bundle, included }) => {
+            let origEur = 0;
+            let anyFrom = false;
+            for (const it of included) {
+              const parsed = parsePriceFields(it.price, it.currency, it.priceFrom);
+              if (parsed.priceFrom) anyFrom = true;
+              origEur += convertCurrencyAmount(
+                parsed.numericAmount,
+                parsed.currency,
+                'EUR',
+                bnmRate
+              );
+            }
+            const pct = Math.max(1, Math.min(90, Number(bundle.discountPercent) || 10));
+            const newEur = Math.round(origEur * (1 - pct / 100) * 100) / 100;
+            const newMdl = Math.round(newEur * bnmRate);
+            const fromLabel = anyFrom ? `${getFromPrefix(lang)} ` : '';
+
+            return (
+              <div
+                key={bundle.id}
+                className={styles.card}
+                style={{
+                  border: '1px solid rgba(159, 125, 27, 0.42)',
+                  background:
+                    'linear-gradient(145deg, rgba(255,255,255,0.68) 0%, rgba(235,230,214,0.62) 100%)',
+                }}
+              >
+                <div className={styles.imageWrapper}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={
+                      included[0]?.image ||
+                      '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg'
+                    }
+                    alt={getLoc(bundle.title)}
+                    className={styles.cardImage}
+                    loading="lazy"
+                  />
+                  <span
+                    className={styles.badge}
+                    style={{
+                      background: 'linear-gradient(135deg, #b89225 0%, #9f7d1b 100%)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <Sparkles size={11} />
+                    {bundle.badge || `-${pct}%`}
+                  </span>
+                </div>
+
+                <div className={styles.cardContent}>
+                  <span className={styles.category} style={{ color: '#9f7d1b' }}>
+                    {comboLabel}
+                  </span>
+                  <h3 className={styles.cardTitle}>{getLoc(bundle.title)}</h3>
+                  <div className={styles.price}>
+                    {origEur > 0 && (
+                      <span
+                        style={{
+                          fontSize: '0.9rem',
+                          textDecoration: 'line-through',
+                          color: 'var(--silver-dark)',
+                          marginRight: '0.5rem',
+                          fontWeight: 400,
+                        }}
+                      >
+                        {formatAmountNumber(Math.round(origEur))} €
+                      </span>
+                    )}
+                    {fromLabel}
+                    {formatAmountNumber(newEur)} €
+                  </div>
+                  {newMdl > 0 && (
+                    <div className={styles.priceSecondary}>
+                      ≈ {fromLabel}
+                      {formatAmountNumber(newMdl)} {getCurrencyLabel('MDL', lang)}
+                    </div>
+                  )}
+                  <p className={styles.desc}>
+                    {included.map((it) => getLoc(it.title)).join(' + ')}
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => addBundle(bundle)}
+                    className={styles.bookBtn}
+                  >
+                    <ShoppingBag size={14} />
+                    <span>{addComboText}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Individual Service Cards */}
           {items.map((item) => {
-            const cat = categories.find(c => c.id === item.categoryId);
+            const cat = categories.find((c) => c.id === item.categoryId);
             const titleStr = getLoc(item.title);
             const descStr = getLoc(item.description);
+            const secondaryEq = formatSecondaryEquivalent(item, bnmRate, lang);
+            const inCart = isInCart(item.id);
 
             return (
               <div key={item.id} className={styles.card}>
                 <div className={styles.imageWrapper}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={item.image || '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg'}
+                    src={
+                      item.image ||
+                      '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg'
+                    }
                     alt={titleStr}
                     className={styles.cardImage}
                     loading="lazy"
                     onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg';
+                      (e.currentTarget as HTMLImageElement).src =
+                        '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg';
                     }}
                   />
                   {item.badge && <span className={styles.badge}>{item.badge}</span>}
@@ -159,12 +321,30 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                   {cat && <span className={styles.category}>{getLoc(cat.name)}</span>}
                   <h3 className={styles.cardTitle}>{titleStr}</h3>
                   <div className={styles.price}>{formatPrice(item, lang)}</div>
+                  {secondaryEq && (
+                    <div className={styles.priceSecondary}>{secondaryEq}</div>
+                  )}
                   <p className={styles.desc}>{descStr}</p>
 
-                  <button onClick={() => openBooking(item)} className={styles.bookBtn}>
-                    <span>{dict?.orderBtn || 'Забронировать'}</span>
-                    <ArrowRight size={14} />
-                  </button>
+                  <div className={styles.cardActions}>
+                    <button
+                      type="button"
+                      onClick={() => (inCart ? openCart() : addItem(item.id, false))}
+                      className={`${styles.cartBtn} ${inCart ? styles.cartBtnActive : ''}`}
+                      aria-label="Add to cart"
+                    >
+                      {inCart ? <Check size={14} /> : <ShoppingBag size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openBooking(item)}
+                      className={styles.bookBtn}
+                      style={{ flex: 1 }}
+                    >
+                      <span>{dict?.orderBtn || 'Забронировать'}</span>
+                      <ArrowRight size={14} />
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -182,7 +362,10 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
       {/* Booking Modal */}
       <AnimatePresence>
         {modalOpen && selectedItem && (
-          <div className={modalStyles.modalOverlay} onClick={() => setModalOpen(false)}>
+          <div
+            className={modalStyles.modalOverlay}
+            onClick={() => setModalOpen(false)}
+          >
             <motion.div
               className={modalStyles.modalContent}
               onClick={(e) => e.stopPropagation()}
@@ -191,8 +374,8 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
               exit={{ opacity: 0, scale: 0.92, y: 20 }}
               transition={{ duration: 0.3 }}
             >
-              <button 
-                className={modalStyles.modalClose} 
+              <button
+                className={modalStyles.modalClose}
                 onClick={() => setModalOpen(false)}
                 aria-label="Close"
               >
@@ -201,7 +384,11 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
 
               {isBooked ? (
                 <div style={{ textAlign: 'center', padding: '1.5rem 0.5rem' }}>
-                  <CheckCircle2 size={52} color="#0d0d0f" style={{ margin: '0 auto 1.2rem' }} />
+                  <CheckCircle2
+                    size={52}
+                    color="#0d0d0f"
+                    style={{ margin: '0 auto 1.2rem' }}
+                  />
                   <h3 className={modalStyles.modalTitle}>Заявка успешно принята!</h3>
                   <p className={modalStyles.subtitle} style={{ marginTop: '0.5rem' }}>
                     Спасибо! Виктор свяжется с вами в течение 15 минут для подтверждения.
@@ -219,10 +406,24 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                   <h3 className={modalStyles.modalTitle}>Бронирование услуги</h3>
                   <div className={modalStyles.modalItemName}>
                     {getLoc(selectedItem.title)} — {formatPrice(selectedItem, lang)}
+                    {(() => {
+                      const eq = formatSecondaryEquivalent(
+                        selectedItem,
+                        bnmRate,
+                        lang
+                      );
+                      return eq ? ` (${eq})` : '';
+                    })()}
                   </div>
 
                   {errorMsg && (
-                    <div style={{ color: '#ef4444', marginBottom: '1rem', fontSize: '0.88rem' }}>
+                    <div
+                      style={{
+                        color: '#ef4444',
+                        marginBottom: '1rem',
+                        fontSize: '0.88rem',
+                      }}
+                    >
                       {errorMsg}
                     </div>
                   )}
@@ -236,7 +437,9 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                         className={modalStyles.formInput}
                         placeholder="Например, Елена"
                         value={bookingForm.name}
-                        onChange={(e) => setBookingForm({ ...bookingForm, name: e.target.value })}
+                        onChange={(e) =>
+                          setBookingForm({ ...bookingForm, name: e.target.value })
+                        }
                       />
                     </div>
 
@@ -248,7 +451,9 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                         className={modalStyles.formInput}
                         placeholder="+373 69 ..."
                         value={bookingForm.phone}
-                        onChange={(e) => setBookingForm({ ...bookingForm, phone: e.target.value })}
+                        onChange={(e) =>
+                          setBookingForm({ ...bookingForm, phone: e.target.value })
+                        }
                       />
                     </div>
 
@@ -258,18 +463,24 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                         type="date"
                         className={modalStyles.formInput}
                         value={bookingForm.date}
-                        onChange={(e) => setBookingForm({ ...bookingForm, date: e.target.value })}
+                        onChange={(e) =>
+                          setBookingForm({ ...bookingForm, date: e.target.value })
+                        }
                       />
                     </div>
 
                     <div className={modalStyles.formGroup}>
-                      <label className={modalStyles.formLabel}>Пожелания или локация</label>
+                      <label className={modalStyles.formLabel}>
+                        Пожелания или локация
+                      </label>
                       <textarea
                         rows={2}
                         className={modalStyles.formInput}
                         placeholder="Дополнительные детали..."
                         value={bookingForm.notes}
-                        onChange={(e) => setBookingForm({ ...bookingForm, notes: e.target.value })}
+                        onChange={(e) =>
+                          setBookingForm({ ...bookingForm, notes: e.target.value })
+                        }
                       />
                     </div>
 
@@ -278,7 +489,12 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                       disabled={isSubmitting}
                       className={modalStyles.submitModalBtn}
                     >
-                      {isSubmitting && <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} />}
+                      {isSubmitting && (
+                        <Loader2
+                          size={18}
+                          style={{ animation: 'spin 1s linear infinite' }}
+                        />
+                      )}
                       {isSubmitting ? 'Отправка...' : 'Подтвердить бронь'}
                     </button>
                   </form>

@@ -185,8 +185,246 @@
   font-size: 1.6rem;
   font-weight: 600;
   color: var(--foreground);
-  margin-bottom: 1rem;
+  margin-bottom: 0.2rem;
   letter-spacing: 0.02em;
+}
+
+.priceSecondary {
+  font-family: 'Inter', sans-serif;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--silver-dark);
+  margin-bottom: 1rem;
+}
+
+.bnmHeaderBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 1rem;
+  padding: 0.4rem 1rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(12px);
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+/* Bundles / Combo Deals Showcase */
+.bundlesSection {
+  margin-bottom: 4.5rem;
+}
+
+.bundlesHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1.6rem;
+}
+
+.bundlesTitle {
+  font-family: 'Cinzel', serif;
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  font-weight: 600;
+  color: var(--foreground);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.bundlesSub {
+  font-size: 0.92rem;
+  color: var(--silver-dark);
+}
+
+.bundlesGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: 1.8rem;
+}
+
+.bundleCard {
+  position: relative;
+  border-radius: 28px;
+  padding: 1.65rem;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.68) 0%, rgba(235, 231, 218, 0.62) 100%);
+  border: 1px solid rgba(159, 125, 27, 0.35);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 20px 45px rgba(13, 13, 15, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s ease;
+}
+
+.bundleCard:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 28px 55px rgba(13, 13, 15, 0.1);
+}
+
+.bundleTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.bundleDiscountPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #b89225 0%, #9f7d1b 100%);
+  color: #ffffff;
+  font-family: 'Cinzel', serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.bundleThumbs {
+  display: flex;
+  align-items: center;
+}
+
+.bundleThumbImg {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #ffffff;
+  margin-left: -12px;
+  background: #dcdce4;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+}
+
+.bundleThumbImg:first-child {
+  margin-left: 0;
+}
+
+.bundleCardTitle {
+  font-family: 'Cinzel', serif;
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--foreground);
+  line-height: 1.25;
+}
+
+.bundleCardDesc {
+  font-size: 0.9rem;
+  color: var(--silver-dark);
+  line-height: 1.55;
+}
+
+.bundleIncludedList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.bundleIncludedChip {
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(13, 13, 15, 0.09);
+  color: var(--foreground);
+}
+
+.bundlePriceRow {
+  margin-top: auto;
+  padding-top: 0.85rem;
+  border-top: 1px solid rgba(13, 13, 15, 0.08);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.bundleOldPrice {
+  font-size: 0.86rem;
+  color: var(--silver-dark);
+  text-decoration: line-through;
+}
+
+.bundleNewPrice {
+  font-family: 'Cinzel', serif;
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.bundleMdlEq {
+  font-size: 0.8rem;
+  color: var(--silver-dark);
+}
+
+.bundleAddBtn {
+  padding: 0.85rem 1.35rem;
+  border-radius: 40px;
+  border: none;
+  background: linear-gradient(135deg, #141416 0%, #303035 100%);
+  color: #ffffff;
+  font-family: 'Cinzel', serif;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.bundleAddBtn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(13, 13, 15, 0.2);
+}
+
+/* Card Action Row */
+.cardActions {
+  display: flex;
+  gap: 0.65rem;
+  margin-top: auto;
+}
+
+.cartAddBtn {
+  flex: 1;
+  padding: 0.92rem 1rem;
+  border-radius: 40px;
+  border: 1px solid rgba(13, 13, 15, 0.22);
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--foreground);
+  font-family: 'Cinzel', serif;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  transition: all 0.25s ease;
+}
+
+.cartAddBtn:hover {
+  background: #ffffff;
+  border-color: var(--foreground);
+}
+
+.cartAddedBtn {
+  background: rgba(159, 125, 27, 0.16);
+  border-color: rgba(159, 125, 27, 0.55);
+  color: #6e540d;
 }
 
 .cardDesc {
@@ -410,6 +648,24 @@
   .grid {
     grid-template-columns: 1fr;
     gap: 1.5rem;
+  }
+
+  .bundlesGrid {
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+  }
+
+  .bundlesSection {
+    margin-bottom: 2.75rem;
+  }
+
+  .bundleCard {
+    padding: 1.25rem;
+    border-radius: 22px;
+  }
+
+  .cardActions {
+    flex-direction: column;
   }
 
   .card {

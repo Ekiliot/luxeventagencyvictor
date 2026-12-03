@@ -69,6 +69,28 @@ export interface B2BItem {
   active: boolean;
 }
 
+export interface BundleItem {
+  id: string;
+  title: LocalizedString;
+  description: LocalizedString;
+  itemIds: string[]; // IDs of CatalogItem included in the bundle
+  discountPercent: number; // e.g. 15 means 15% off combined items price
+  badge?: string;
+  order: number;
+  active: boolean;
+}
+
+export interface PushSubscriptionRecord {
+  id: string;
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+  userAgent?: string;
+  createdAt: string;
+}
+
 export interface ClientDossier {
   id: string;
   createdAt: string;

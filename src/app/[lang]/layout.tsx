@@ -5,15 +5,15 @@ import { CustomScrollbar } from "@/components/CustomScrollbar";
 import { CustomCursor } from "@/components/CustomCursor";
 import { SmoothScroll } from "@/components/SmoothScroll";
 import { AnalyticsTracker } from "@/components/AnalyticsTracker";
+import { CartProvider } from "@/components/CartContext";
+import { CartDrawer } from "@/components/CartDrawer";
+import { getCatalog, getBundles } from "@/lib/db";
+import { getOfficialEurMdlRate } from "@/lib/bnmRate";
 
 export const metadata: Metadata = {
   title: "Luxe Event Agency | Elevate Your Brand",
   description: "Creating unforgettable premium events and powerful brand promotion.",
 };
-
-export async function generateStaticParams() {
-  return [{ lang: 'en' }, { lang: 'ro' }, { lang: 'ru' }];
-}
 
 export default async function RootLayout({
   children,
@@ -23,15 +23,34 @@ export default async function RootLayout({
   params: Promise<{ lang: string }>;
 }>) {
   const resolvedParams = await params;
+  const lang = (['en', 'ro', 'ru'].includes(resolvedParams.lang)
+    ? resolvedParams.lang
+    : 'ru') as 'en' | 'ro' | 'ru';
+
+  const [catalog, bundles, bnm] = await Promise.all([
+    getCatalog(),
+    getBundles(),
+    getOfficialEurMdlRate(),
+  ]);
+
   return (
-    <html lang={resolvedParams.lang}>
+    <html lang={lang}>
       <body>
-        <AnalyticsTracker />
-        <SmoothScroll />
-        <CustomCursor />
-        <Intro />
-        <CustomScrollbar />
-        {children}
+        <CartProvider
+          lang={lang}
+          initialItems={catalog.items || []}
+          initialBundles={bundles || []}
+          initialBnmRate={bnm.rate}
+          initialBnmDate={bnm.date}
+        >
+          <AnalyticsTracker />
+          <SmoothScroll />
+          <CustomCursor />
+          <Intro />
+          <CustomScrollbar />
+          {children}
+          <CartDrawer />
+        </CartProvider>
       </body>
     </html>
   );

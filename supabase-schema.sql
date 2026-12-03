@@ -118,6 +118,39 @@ create table if not exists public.b2b_items (
   created_at timestamptz default now()
 );
 
+-- 8. Таблица выгодных бандлов / комбо-пакетов со скидкой
+create table if not exists public.bundles (
+  id text primary key,
+  title_ru text not null,
+  title_ro text,
+  title_en text,
+  description_ru text,
+  description_ro text,
+  description_en text,
+  item_ids jsonb not null default '[]'::jsonb, -- Массив ID позиций из catalog_items
+  discount_percent numeric not null default 10,
+  badge text,
+  order_index int default 0,
+  active boolean default true,
+  created_at timestamptz default now()
+);
+
+-- 9. Таблица подписок на браузерные Web Push уведомления (iOS / Android / Windows)
+create table if not exists public.push_subscriptions (
+  id text primary key,
+  endpoint text unique not null,
+  keys jsonb not null,
+  user_agent text,
+  created_at timestamptz default now()
+);
+
+-- 10. Системные настройки (VAPID ключи для Web Push и др.)
+create table if not exists public.app_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz default now()
+);
+
 -- =========================================================================
 -- МИГРАЦИЯ ДЛЯ УЖЕ СУЩЕСТВУЮЩИХ ТАБЛИЦ (безопасное добавление новых колонок)
 -- =========================================================================
@@ -157,6 +190,9 @@ alter table public.analytics_visits enable row level security;
 alter table public.clients enable row level security;
 alter table public.portfolio_items enable row level security;
 alter table public.b2b_items enable row level security;
+alter table public.bundles enable row level security;
+alter table public.push_subscriptions enable row level security;
+alter table public.app_settings enable row level security;
 
 -- Политики доступа (идемпотентное пересоздание)
 drop policy if exists "Allow all operations for anon" on public.leads;
@@ -166,6 +202,9 @@ drop policy if exists "Allow all operations for anon" on public.analytics_visits
 drop policy if exists "Allow all operations for anon" on public.clients;
 drop policy if exists "Allow all operations for anon" on public.portfolio_items;
 drop policy if exists "Allow all operations for anon" on public.b2b_items;
+drop policy if exists "Allow all operations for anon" on public.bundles;
+drop policy if exists "Allow all operations for anon" on public.push_subscriptions;
+drop policy if exists "Allow all operations for anon" on public.app_settings;
 
 create policy "Allow all operations for anon" on public.leads for all using (true) with check (true);
 create policy "Allow all operations for anon" on public.categories for all using (true) with check (true);
@@ -174,6 +213,9 @@ create policy "Allow all operations for anon" on public.analytics_visits for all
 create policy "Allow all operations for anon" on public.clients for all using (true) with check (true);
 create policy "Allow all operations for anon" on public.portfolio_items for all using (true) with check (true);
 create policy "Allow all operations for anon" on public.b2b_items for all using (true) with check (true);
+create policy "Allow all operations for anon" on public.bundles for all using (true) with check (true);
+create policy "Allow all operations for anon" on public.push_subscriptions for all using (true) with check (true);
+create policy "Allow all operations for anon" on public.app_settings for all using (true) with check (true);
 
 -- Первоначальные работы в портфолио
 insert into public.portfolio_items (id, title_ru, title_ro, title_en, category_ru, category_ro, category_en, image, order_index, active)
@@ -255,4 +297,23 @@ values
   ('candybar', 'Candy Bar', 'Candy Bar', 'Candy Bar', 3),
   ('coordination', 'Координация', 'Coordonare', 'Coordination', 4),
   ('turnkey', 'Праздники под ключ', 'Evenimente la cheie', 'Turnkey Events', 5)
+on conflict (id) do nothing;
+
+-- Первоначальный выгодный комбо-бандл
+insert into public.bundles (id, title_ru, title_ro, title_en, description_ru, description_ro, description_en, item_ids, discount_percent, badge, order_index, active)
+values
+  (
+    'bundle_photo_candy',
+    'Комбо: Фотозона + Кэнди-бар',
+    'Combo: Fotozonă + Candy Bar',
+    'Combo: Photozone + Candy Bar',
+    'Закажите стильную фотозону вместе со сладким столом в единой цветовой гамме и получите скидку 15% на весь комплект.',
+    'Rezervați fotozona împreună cu Candy Bar-ul în aceeași paletă cromatică și beneficiați de 15% reducere.',
+    'Book a designer photozone together with a matching Candy Bar and save 15% on the bundle.',
+    '["item_photo_1", "item_candy_1"]'::jsonb,
+    15,
+    '-15% КОМБО',
+    1,
+    true
+  )
 on conflict (id) do nothing;

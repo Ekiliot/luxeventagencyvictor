@@ -188,7 +188,50 @@
   font-size: 1.45rem;
   font-weight: 600;
   color: var(--foreground);
+  margin-bottom: 0.15rem;
+}
+
+.priceSecondary {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--silver-dark);
   margin-bottom: 0.8rem;
+}
+
+.cardActions {
+  display: flex;
+  gap: 0.55rem;
+  margin-top: auto;
+}
+
+.cartBtn {
+  padding: 0.85rem 1rem;
+  border-radius: 40px;
+  border: 1px solid rgba(13, 13, 15, 0.2);
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--foreground);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  font-family: 'Cinzel', serif;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  transition: all 0.25s ease;
+  flex-shrink: 0;
+}
+
+.cartBtn:hover {
+  background: #ffffff;
+  border-color: var(--foreground);
+}
+
+.cartBtnActive {
+  background: rgba(159, 125, 27, 0.16);
+  border-color: rgba(159, 125, 27, 0.55);
+  color: #6e540d;
 }
 
 .desc {

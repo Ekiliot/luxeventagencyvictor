@@ -11,6 +11,7 @@ import {
   CatalogItem, 
   PortfolioItem,
   B2BItem,
+  BundleItem,
   AnalyticsData, 
   VisitRecord,
   ClientDossier 
@@ -22,6 +23,7 @@ const LEADS_FILE = path.join(DATA_DIR, 'leads.json');
 const CATALOG_FILE = path.join(DATA_DIR, 'catalog.json');
 const PORTFOLIO_FILE = path.join(DATA_DIR, 'portfolio.json');
 const B2B_FILE = path.join(DATA_DIR, 'b2b.json');
+const BUNDLES_FILE = path.join(DATA_DIR, 'bundles.json');
 const ANALYTICS_FILE = path.join(DATA_DIR, 'analytics.json');
 const CLIENTS_FILE = path.join(DATA_DIR, 'clients.json');
 
@@ -1434,6 +1436,170 @@ export async function deleteB2BItem(id: string): Promise<boolean> {
   const items = await getB2BItems();
   const filtered = items.filter((b) => b.id !== id);
   await fs.writeFile(B2B_FILE, JSON.stringify(filtered, null, 2), 'utf-8').catch(() => {});
+  return true;
+}
+
+// --- BUNDLES (COMBO DISCOUNTS) ---
+const DEFAULT_BUNDLES: BundleItem[] = [
+  {
+    id: 'bundle_photo_candy',
+    title: {
+      ru: 'Комбо: Фотозона + Кэнди-бар',
+      ro: 'Combo: Fotozonă + Candy Bar',
+      en: 'Combo: Photozone + Candy Bar',
+    },
+    description: {
+      ru: 'Закажите стильную фотозону вместе со сладким столом в единой цветовой гамме и получите скидку 15% на весь комплект.',
+      ro: 'Rezervați fotozona împreună cu Candy Bar-ul în aceeași paletă cromatică și beneficiați de 15% reducere.',
+      en: 'Book a designer photozone together with a matching Candy Bar and save 15% on the bundle.',
+    },
+    itemIds: ['item_photo_1', 'item_candy_1'],
+    discountPercent: 15,
+    badge: '-15% КОМБО',
+    order: 1,
+    active: true,
+  },
+];
+
+export async function getBundles(): Promise<BundleItem[]> {
+  try {
+    const { data, error } = await supabase
+      .from('bundles')
+      .select('*')
+      .order('order_index', { ascending: true });
+
+    if (!error && Array.isArray(data) && data.length > 0) {
+      return data.map((b: any) => ({
+        id: b.id,
+        title: {
+          ru: b.title_ru || '',
+          ro: b.title_ro || b.title_ru || '',
+          en: b.title_en || b.title_ru || '',
+        },
+        description: {
+          ru: b.description_ru || '',
+          ro: b.description_ro || b.description_ru || '',
+          en: b.description_en || b.description_ru || '',
+        },
+        itemIds: Array.isArray(b.item_ids) ? b.item_ids : [],
+        discountPercent: Number(b.discount_percent) || 10,
+        badge: b.badge || '',
+        order: b.order_index || 0,
+        active: b.active !== false,
+      }));
+    }
+  } catch {
+    // fallback
+  }
+
+  await ensureDirectory();
+  try {
+    const raw = await fs.readFile(BUNDLES_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : DEFAULT_BUNDLES;
+  } catch {
+    await fs.writeFile(BUNDLES_FILE, JSON.stringify(DEFAULT_BUNDLES, null, 2), 'utf-8').catch(() => {});
+    return DEFAULT_BUNDLES;
+  }
+}
+
+export async function addBundle(bundle: Omit<BundleItem, 'id'>): Promise<BundleItem> {
+  const newId = `bundle_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  const newBundle: BundleItem = {
+    id: newId,
+    title: {
+      ru: bundle.title.ru,
+      ro: bundle.title.ro || bundle.title.ru,
+      en: bundle.title.en || bundle.title.ru,
+    },
+    description: {
+      ru: bundle.description?.ru || '',
+      ro: bundle.description?.ro || bundle.description?.ru || '',
+      en: bundle.description?.en || bundle.description?.ru || '',
+    },
+    itemIds: Array.isArray(bundle.itemIds) ? bundle.itemIds : [],
+    discountPercent: Math.max(1, Math.min(90, Number(bundle.discountPercent) || 10)),
+    badge: bundle.badge || `-${Number(bundle.discountPercent) || 10}%`,
+    order: bundle.order || 1,
+    active: bundle.active !== false,
+  };
+
+  try {
+    await supabase.from('bundles').insert({
+      id: newId,
+      title_ru: newBundle.title.ru,
+      title_ro: newBundle.title.ro,
+      title_en: newBundle.title.en,
+      description_ru: newBundle.description.ru,
+      description_ro: newBundle.description.ro,
+      description_en: newBundle.description.en,
+      item_ids: newBundle.itemIds,
+      discount_percent: newBundle.discountPercent,
+      badge: newBundle.badge,
+      order_index: newBundle.order,
+      active: newBundle.active,
+    });
+  } catch {
+    // fallback
+  }
+
+  await ensureDirectory();
+  const items = await getBundles();
+  if (!items.some((b) => b.id === newBundle.id)) {
+    items.push(newBundle);
+  }
+  await fs.writeFile(BUNDLES_FILE, JSON.stringify(items, null, 2), 'utf-8').catch(() => {});
+  return newBundle;
+}
+
+export async function updateBundle(
+  id: string,
+  updates: Partial<BundleItem>
+): Promise<BundleItem | null> {
+  try {
+    await supabase
+      .from('bundles')
+      .update({
+        ...(updates.title?.ru !== undefined ? { title_ru: updates.title.ru } : {}),
+        ...(updates.title?.ro !== undefined ? { title_ro: updates.title.ro } : {}),
+        ...(updates.title?.en !== undefined ? { title_en: updates.title.en } : {}),
+        ...(updates.description?.ru !== undefined ? { description_ru: updates.description.ru } : {}),
+        ...(updates.description?.ro !== undefined ? { description_ro: updates.description.ro } : {}),
+        ...(updates.description?.en !== undefined ? { description_en: updates.description.en } : {}),
+        ...(updates.itemIds !== undefined ? { item_ids: updates.itemIds } : {}),
+        ...(updates.discountPercent !== undefined
+          ? { discount_percent: Number(updates.discountPercent) || 10 }
+          : {}),
+        ...(updates.badge !== undefined ? { badge: updates.badge } : {}),
+        ...(updates.order !== undefined ? { order_index: updates.order } : {}),
+        ...(updates.active !== undefined ? { active: updates.active } : {}),
+      })
+      .eq('id', id);
+  } catch {
+    // fallback
+  }
+
+  await ensureDirectory();
+  const items = await getBundles();
+  const idx = items.findIndex((b) => b.id === id);
+  if (idx === -1) return null;
+
+  items[idx] = { ...items[idx], ...updates };
+  await fs.writeFile(BUNDLES_FILE, JSON.stringify(items, null, 2), 'utf-8').catch(() => {});
+  return items[idx];
+}
+
+export async function deleteBundle(id: string): Promise<boolean> {
+  try {
+    await supabase.from('bundles').delete().eq('id', id);
+  } catch {
+    // fallback
+  }
+
+  await ensureDirectory();
+  const items = await getBundles();
+  const filtered = items.filter((b) => b.id !== id);
+  await fs.writeFile(BUNDLES_FILE, JSON.stringify(filtered, null, 2), 'utf-8').catch(() => {});
   return true;
 }
 

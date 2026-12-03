@@ -4,7 +4,8 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { motion, AnimatePresence, Variants } from 'framer-motion';
-import { Menu, X, Phone } from 'lucide-react';
+import { Menu, X, Phone, ShoppingBag } from 'lucide-react';
+import { useCart } from './CartContext';
 import styles from './Navigation.module.css';
 
 const navVariants: Variants = {
@@ -35,6 +36,7 @@ export function Navigation({ lang, dict }: { lang: string, dict: any }) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { totalCount, openCart } = useCart();
 
   const switchLanguage = (newLang: string) => {
     const pathWithoutLang = pathname.replace(`/${lang}`, '');
@@ -110,6 +112,18 @@ export function Navigation({ lang, dict }: { lang: string, dict: any }) {
                     </button>
                   ))}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={openCart}
+                  className={styles.cartNavBtn}
+                  aria-label="Cart"
+                >
+                  <ShoppingBag size={16} />
+                  {totalCount > 0 && (
+                    <span className={styles.cartNavBadge}>{totalCount}</span>
+                  )}
+                </button>
               </motion.div>
             </div>
 
@@ -127,6 +141,17 @@ export function Navigation({ lang, dict }: { lang: string, dict: any }) {
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                onClick={openCart}
+                className={styles.cartNavBtn}
+                aria-label="Cart"
+              >
+                <ShoppingBag size={16} />
+                {totalCount > 0 && (
+                  <span className={styles.cartNavBadge}>{totalCount}</span>
+                )}
+              </button>
               <button
                 type="button"
                 className={styles.menuToggleBtn}

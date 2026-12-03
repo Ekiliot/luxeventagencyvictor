@@ -2,9 +2,27 @@
 
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, X, ArrowRight, Loader2, CheckCircle2 } from 'lucide-react';
+import {
+  Check,
+  X,
+  ArrowRight,
+  Loader2,
+  CheckCircle2,
+  ShoppingBag,
+  Gift,
+  Sparkles,
+} from 'lucide-react';
 import { CatalogData, CatalogItem } from '@/lib/types';
-import { formatPrice } from '@/lib/formatPrice';
+import {
+  convertCurrencyAmount,
+  formatAmountNumber,
+  formatPrice,
+  formatSecondaryEquivalent,
+  getCurrencyLabel,
+  getFromPrefix,
+  parsePriceFields,
+} from '@/lib/formatPrice';
+import { useCart } from './CartContext';
 import styles from './PricesClient.module.css';
 
 interface PricesClientProps {
@@ -14,6 +32,17 @@ interface PricesClientProps {
 }
 
 export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
+  const {
+    bundles,
+    bnmRate,
+    bnmDate,
+    addItem,
+    addBundle,
+    isInCart,
+    getItemQty,
+    openCart,
+  } = useCart();
+
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -23,13 +52,39 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
     name: '',
     phone: '',
     date: '',
-    notes: ''
+    notes: '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isBooked, setIsBooked] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Helper to extract localized text
+  const ui = {
+    ru: {
+      bnmBadge: 'Официальный курс НБМ',
+      bundlesTitle: 'Выгодные комбо-бандлы',
+      bundlesSub: 'Закажите несколько услуг вместе — скидка применится в корзине автоматически',
+      addBundleBtn: 'Добавить комбо в корзину',
+      addToCart: 'В корзину',
+      inCart: 'В корзине',
+    },
+    ro: {
+      bnmBadge: 'Curs oficial BNM',
+      bundlesTitle: 'Pachete Combo cu Reducere',
+      bundlesSub: 'Comandați serviciile împreună — reducerea se aplică automat în coș',
+      addBundleBtn: 'Adaugă combo în coș',
+      addToCart: 'În coș',
+      inCart: 'În coș',
+    },
+    en: {
+      bnmBadge: 'Official BNM Rate',
+      bundlesTitle: 'Signature Combo Bundles',
+      bundlesSub: 'Book paired services together — bundle savings apply automatically in your cart',
+      addBundleBtn: 'Add Bundle to Cart',
+      addToCart: 'Add to Cart',
+      inCart: 'In Cart',
+    },
+  }[lang];
+
   const getLoc = (obj: any): string => {
     if (!obj) return '';
     if (typeof obj === 'string') return obj;
@@ -37,11 +92,22 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
   };
 
   const categories = catalog.categories || [];
-  const items = (catalog.items || []).filter(item => item.active !== false);
+  const items = (catalog.items || []).filter((item) => item.active !== false);
 
-  const filteredItems = activeCategory === 'all'
-    ? items
-    : items.filter(item => item.categoryId === activeCategory);
+  const filteredItems =
+    activeCategory === 'all'
+      ? items
+      : items.filter((item) => item.categoryId === activeCategory);
+
+  const activeBundlesWithItems = (bundles || [])
+    .filter((b) => b.active !== false)
+    .map((b) => {
+      const included = b.itemIds
+        .map((id) => items.find((it) => it.id === id))
+        .filter(Boolean) as CatalogItem[];
+      return { bundle: b, included };
+    })
+    .filter((entry) => entry.included.length >= 2);
 
   const openBooking = (item: CatalogItem) => {
     setSelectedItem(item);
@@ -61,15 +127,16 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
     try {
       const itemTitle = getLoc(selectedItem.title);
       const displayPrice = formatPrice(selectedItem, lang);
+      const eq = formatSecondaryEquivalent(selectedItem, bnmRate, 'ru');
       const res = await fetch('/api/leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: bookingForm.name,
           phone: bookingForm.phone,
-          message: `Бронирование: ${itemTitle} (${displayPrice}). Дата: ${bookingForm.date || 'Не указана'}. Пожелания: ${bookingForm.notes || 'Нет'}`,
-          service: `${itemTitle} (${displayPrice})`
-        })
+          message: `Бронирование: ${itemTitle} (${displayPrice}${eq ? ` / ${eq}` : ''}). Дата: ${bookingForm.date || 'Не указана'}. Пожелания: ${bookingForm.notes || 'Нет'}`,
+          service: `${itemTitle} (${displayPrice})`,
+        }),
       });
 
       const data = await res.json();
@@ -88,21 +155,141 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
   return (
     <section className={styles.pricesSection}>
       {/* Header */}
-      <motion.div 
+      <motion.div
         className={styles.header}
         initial={{ opacity: 0, y: 30 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
       >
-        <div className={styles.eyebrow}>
-          LUXE COLLECTIONS
-        </div>
+        <div className={styles.eyebrow}>LUXE COLLECTIONS</div>
         <h1 className={styles.title}>{dict.title || 'Прайс-лист & Коллекции'}</h1>
-        <p className={styles.subtitle}>{dict.subtitle || 'Прозрачные цены на декор, фотозоны и организацию ваших главных событий'}</p>
+        <p className={styles.subtitle}>
+          {dict.subtitle ||
+            'Прозрачные цены на декор, фотозоны и организацию ваших главных событий'}
+        </p>
+        {bnmRate > 0 && (
+          <div className={styles.bnmHeaderBadge}>
+            <span>
+              {ui.bnmBadge}: <strong>1 € = {bnmRate.toFixed(2)} {getCurrencyLabel('MDL', lang)}</strong>
+              {bnmDate ? ` · ${bnmDate}` : ''}
+            </span>
+          </div>
+        )}
       </motion.div>
 
+      {/* Combo Bundles Showcase */}
+      {activeBundlesWithItems.length > 0 && (
+        <motion.div
+          className={styles.bundlesSection}
+          initial={{ opacity: 0, y: 24 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.7, delay: 0.1 }}
+        >
+          <div className={styles.bundlesHeader}>
+            <h2 className={styles.bundlesTitle}>
+              <Gift size={22} color="#9f7d1b" />
+              <span>{ui.bundlesTitle}</span>
+            </h2>
+            <span className={styles.bundlesSub}>{ui.bundlesSub}</span>
+          </div>
+
+          <div className={styles.bundlesGrid}>
+            {activeBundlesWithItems.map(({ bundle, included }) => {
+              let origEur = 0;
+              let anyFrom = false;
+              for (const it of included) {
+                const parsed = parsePriceFields(it.price, it.currency, it.priceFrom);
+                if (parsed.priceFrom) anyFrom = true;
+                origEur += convertCurrencyAmount(
+                  parsed.numericAmount,
+                  parsed.currency,
+                  'EUR',
+                  bnmRate
+                );
+              }
+              const pct = Math.max(1, Math.min(90, Number(bundle.discountPercent) || 10));
+              const newEur = Math.round(origEur * (1 - pct / 100) * 100) / 100;
+              const newMdl = Math.round(newEur * bnmRate);
+              const fromLabel = anyFrom ? `${getFromPrefix(lang)} ` : '';
+
+              return (
+                <div key={bundle.id} className={styles.bundleCard}>
+                  <div className={styles.bundleTopRow}>
+                    <span className={styles.bundleDiscountPill}>
+                      <Sparkles size={12} />
+                      <span>{bundle.badge || `-${pct}%`}</span>
+                    </span>
+                    <div className={styles.bundleThumbs}>
+                      {included.map((it) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          key={it.id}
+                          src={
+                            it.image ||
+                            '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg'
+                          }
+                          alt={getLoc(it.title)}
+                          className={styles.bundleThumbImg}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src =
+                              '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg';
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <h3 className={styles.bundleCardTitle}>{getLoc(bundle.title)}</h3>
+                  {getLoc(bundle.description) && (
+                    <p className={styles.bundleCardDesc}>{getLoc(bundle.description)}</p>
+                  )}
+
+                  <div className={styles.bundleIncludedList}>
+                    {included.map((it) => (
+                      <span key={it.id} className={styles.bundleIncludedChip}>
+                        + {getLoc(it.title)}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className={styles.bundlePriceRow}>
+                    <div>
+                      {origEur > 0 && (
+                        <div className={styles.bundleOldPrice}>
+                          {fromLabel}
+                          {formatAmountNumber(Math.round(origEur))} €
+                        </div>
+                      )}
+                      <div className={styles.bundleNewPrice}>
+                        {fromLabel}
+                        {formatAmountNumber(newEur)} €
+                      </div>
+                      {newMdl > 0 && (
+                        <div className={styles.bundleMdlEq}>
+                          ≈ {fromLabel}
+                          {formatAmountNumber(newMdl)} {getCurrencyLabel('MDL', lang)}
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      className={styles.bundleAddBtn}
+                      onClick={() => addBundle(bundle)}
+                    >
+                      <ShoppingBag size={15} />
+                      <span>{ui.addBundleBtn}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </motion.div>
+      )}
+
       {/* Category Tabs */}
-      <motion.div 
+      <motion.div
         className={styles.tabsContainer}
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -126,17 +313,16 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
       </motion.div>
 
       {/* Grid of Minimal Luxury Price Cards */}
-      <motion.div 
-        className={styles.grid}
-        layout
-        transition={{ duration: 0.4 }}
-      >
+      <motion.div className={styles.grid} layout transition={{ duration: 0.4 }}>
         <AnimatePresence>
           {filteredItems.map((item, idx) => {
-            const category = categories.find(c => c.id === item.categoryId);
+            const category = categories.find((c) => c.id === item.categoryId);
             const categoryName = category ? getLoc(category.name) : '';
             const title = getLoc(item.title);
             const desc = getLoc(item.description);
+            const secondaryEq = formatSecondaryEquivalent(item, bnmRate, lang);
+            const inCart = isInCart(item.id);
+            const qty = getItemQty(item.id);
 
             return (
               <motion.div
@@ -151,21 +337,30 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                 <div className={styles.imageWrapper}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={item.image || '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg'}
+                    src={
+                      item.image ||
+                      '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg'
+                    }
                     alt={title}
                     className={styles.cardImage}
                     loading="lazy"
                     onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg';
+                      (e.currentTarget as HTMLImageElement).src =
+                        '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg';
                     }}
                   />
                   {item.badge && <span className={styles.itemBadge}>{item.badge}</span>}
                 </div>
 
                 <div className={styles.cardContent}>
-                  {categoryName && <span className={styles.cardCategory}>{categoryName}</span>}
+                  {categoryName && (
+                    <span className={styles.cardCategory}>{categoryName}</span>
+                  )}
                   <h3 className={styles.cardTitle}>{title}</h3>
                   <div className={styles.priceTag}>{formatPrice(item, lang)}</div>
+                  {secondaryEq && (
+                    <div className={styles.priceSecondary}>{secondaryEq}</div>
+                  )}
                   <p className={styles.cardDesc}>{desc}</p>
 
                   {item.features && item.features.length > 0 && (
@@ -179,13 +374,28 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                     </ul>
                   )}
 
-                  <button
-                    onClick={() => openBooking(item)}
-                    className={styles.orderBtn}
-                  >
-                    <span>{dict.orderBtn || 'Оставить заявку'}</span>
-                    <ArrowRight size={15} />
-                  </button>
+                  <div className={styles.cardActions}>
+                    <button
+                      type="button"
+                      onClick={() => (inCart ? openCart() : addItem(item.id, false))}
+                      className={`${styles.cartAddBtn} ${inCart ? styles.cartAddedBtn : ''}`}
+                    >
+                      {inCart ? <Check size={15} /> : <ShoppingBag size={15} />}
+                      <span>
+                        {inCart ? `${ui.inCart} (${qty})` : ui.addToCart}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openBooking(item)}
+                      className={styles.orderBtn}
+                      style={{ flex: 1.15, padding: '0.92rem 1.15rem', fontSize: '0.8rem' }}
+                    >
+                      <span>{dict.orderBtn || 'Оставить заявку'}</span>
+                      <ArrowRight size={14} />
+                    </button>
+                  </div>
                 </div>
               </motion.div>
             );
@@ -205,8 +415,8 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
               exit={{ opacity: 0, scale: 0.92, y: 20 }}
               transition={{ duration: 0.3 }}
             >
-              <button 
-                className={styles.modalClose} 
+              <button
+                className={styles.modalClose}
                 onClick={() => setModalOpen(false)}
                 aria-label="Close"
               >
@@ -215,10 +425,17 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
 
               {isBooked ? (
                 <div style={{ textAlign: 'center', padding: '1.5rem 0.5rem' }}>
-                  <CheckCircle2 size={52} color="#0d0d0f" style={{ margin: '0 auto 1.2rem' }} />
-                  <h3 className={styles.modalTitle}>{dict.successTitle || 'Заявка успешно принята!'}</h3>
+                  <CheckCircle2
+                    size={52}
+                    color="#0d0d0f"
+                    style={{ margin: '0 auto 1.2rem' }}
+                  />
+                  <h3 className={styles.modalTitle}>
+                    {dict.successTitle || 'Заявка успешно принята!'}
+                  </h3>
                   <p className={styles.subtitle} style={{ marginTop: '0.5rem' }}>
-                    {dict.successDesc || 'Спасибо! Виктор свяжется с вами в течение 15 минут.'}
+                    {dict.successDesc ||
+                      'Спасибо! Виктор свяжется с вами в течение 15 минут.'}
                   </p>
                   <button
                     onClick={() => setModalOpen(false)}
@@ -230,49 +447,73 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                 </div>
               ) : (
                 <>
-                  <h3 className={styles.modalTitle}>{dict.modalTitle || 'Бронирование услуги'}</h3>
+                  <h3 className={styles.modalTitle}>
+                    {dict.modalTitle || 'Бронирование услуги'}
+                  </h3>
                   <div className={styles.modalItemName}>
                     {getLoc(selectedItem.title)} — {formatPrice(selectedItem, lang)}
+                    {(() => {
+                      const eq = formatSecondaryEquivalent(selectedItem, bnmRate, lang);
+                      return eq ? ` (${eq})` : '';
+                    })()}
                   </div>
 
                   {errorMsg && (
-                    <div style={{ color: '#ef4444', marginBottom: '1rem', fontSize: '0.88rem' }}>
+                    <div
+                      style={{
+                        color: '#ef4444',
+                        marginBottom: '1rem',
+                        fontSize: '0.88rem',
+                      }}
+                    >
                       {errorMsg}
                     </div>
                   )}
 
                   <form onSubmit={handleBookingSubmit}>
                     <div className={styles.formGroup}>
-                      <label className={styles.formLabel}>{dict.namePlaceholder || 'Ваше имя *'}</label>
+                      <label className={styles.formLabel}>
+                        {dict.namePlaceholder || 'Ваше имя *'}
+                      </label>
                       <input
                         type="text"
                         required
                         className={styles.formInput}
                         placeholder="Например, Анна"
                         value={bookingForm.name}
-                        onChange={(e) => setBookingForm({ ...bookingForm, name: e.target.value })}
+                        onChange={(e) =>
+                          setBookingForm({ ...bookingForm, name: e.target.value })
+                        }
                       />
                     </div>
 
                     <div className={styles.formGroup}>
-                      <label className={styles.formLabel}>{dict.phonePlaceholder || 'Номер телефона *'}</label>
+                      <label className={styles.formLabel}>
+                        {dict.phonePlaceholder || 'Номер телефона *'}
+                      </label>
                       <input
                         type="tel"
                         required
                         className={styles.formInput}
                         placeholder="+373 69 ..."
                         value={bookingForm.phone}
-                        onChange={(e) => setBookingForm({ ...bookingForm, phone: e.target.value })}
+                        onChange={(e) =>
+                          setBookingForm({ ...bookingForm, phone: e.target.value })
+                        }
                       />
                     </div>
 
                     <div className={styles.formGroup}>
-                      <label className={styles.formLabel}>{dict.datePlaceholder || 'Дата мероприятия'}</label>
+                      <label className={styles.formLabel}>
+                        {dict.datePlaceholder || 'Дата мероприятия'}
+                      </label>
                       <input
                         type="date"
                         className={styles.formInput}
                         value={bookingForm.date}
-                        onChange={(e) => setBookingForm({ ...bookingForm, date: e.target.value })}
+                        onChange={(e) =>
+                          setBookingForm({ ...bookingForm, date: e.target.value })
+                        }
                       />
                     </div>
 
@@ -283,7 +524,9 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                         className={styles.formInput}
                         placeholder="Дополнительные детали..."
                         value={bookingForm.notes}
-                        onChange={(e) => setBookingForm({ ...bookingForm, notes: e.target.value })}
+                        onChange={(e) =>
+                          setBookingForm({ ...bookingForm, notes: e.target.value })
+                        }
                       />
                     </div>
 
@@ -292,8 +535,15 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                       disabled={isSubmitting}
                       className={styles.submitModalBtn}
                     >
-                      {isSubmitting && <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} />}
-                      {isSubmitting ? 'Отправка...' : (dict.sendBtn || 'Подтвердить бронь')}
+                      {isSubmitting && (
+                        <Loader2
+                          size={18}
+                          style={{ animation: 'spin 1s linear infinite' }}
+                        />
+                      )}
+                      {isSubmitting
+                        ? 'Отправка...'
+                        : dict.sendBtn || 'Подтвердить бронь'}
                     </button>
                   </form>
                 </>

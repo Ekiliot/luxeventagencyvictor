@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, ArrowRight, X, Loader2, CheckCircle2 } from 'lucide-react';
 import { B2BItem } from '@/lib/types';
-import { formatPrice } from '@/lib/formatPrice';
+import { formatPrice, formatSecondaryEquivalent } from '@/lib/formatPrice';
+import { useCart } from './CartContext';
 import styles from './B2BClient.module.css';
 import modalStyles from './PricesClient.module.css';
 
@@ -14,6 +15,7 @@ interface B2BClientProps {
 }
 
 export function B2BClient({ items, lang }: B2BClientProps) {
+  const { bnmRate } = useCart();
   const [selectedItem, setSelectedItem] = useState<B2BItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({
@@ -221,16 +223,38 @@ export function B2BClient({ items, lang }: B2BClientProps) {
                 <h2 className={styles.cardTitle}>{title}</h2>
 
                 <div className={styles.rateTag}>
-                  {hasPrice
-                    ? formatPrice(
-                        {
-                          price: item.price!,
-                          currency: item.currency,
-                          priceFrom: item.priceFrom,
-                        },
-                        lang
-                      )
-                    : ui.customTerms}
+                  {hasPrice ? (
+                    <>
+                      <span>
+                        {formatPrice(
+                          {
+                            price: item.price!,
+                            currency: item.currency,
+                            priceFrom: item.priceFrom,
+                          },
+                          lang
+                        )}
+                      </span>
+                      {(() => {
+                        const eq = formatSecondaryEquivalent(
+                          {
+                            price: item.price!,
+                            currency: item.currency,
+                            priceFrom: item.priceFrom,
+                          },
+                          bnmRate,
+                          lang
+                        );
+                        return eq ? (
+                          <span style={{ fontSize: '0.82rem', fontWeight: 400, opacity: 0.72, marginLeft: '0.55rem', fontFamily: 'Inter, sans-serif' }}>
+                            ({eq})
+                          </span>
+                        ) : null;
+                      })()}
+                    </>
+                  ) : (
+                    ui.customTerms
+                  )}
                 </div>
 
                 <p className={styles.cardDesc}>{desc}</p>

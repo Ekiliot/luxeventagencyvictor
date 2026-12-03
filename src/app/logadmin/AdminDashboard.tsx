@@ -46,6 +46,10 @@ import {
   Sparkles,
   Building2,
   Loader2,
+  Bell,
+  BellRing,
+  BellOff,
+  Gift,
 } from 'lucide-react';
 import {
   Currency,
@@ -56,6 +60,7 @@ import {
   CatalogItem,
   PortfolioItem,
   B2BItem,
+  BundleItem,
   LocalizedString,
   AnalyticsData,
   ClientDossier,
@@ -64,10 +69,25 @@ import { adminDict, AdminLang } from '@/lib/adminDict';
 import {
   formatPrice,
   formatMoney,
+  formatAmountNumber,
+  convertCurrencyAmount,
+  formatSecondaryEquivalent,
   parsePriceFields,
   parseClientFinancials,
 } from '@/lib/formatPrice';
 import styles from './admin.module.css';
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
 
 interface AdminDashboardProps {
   onLogout: () => void;
@@ -75,7 +95,7 @@ interface AdminDashboardProps {
   onLangChange: (l: AdminLang) => void;
 }
 
-type AdminTab = 'dashboard' | 'leads' | 'clients' | 'catalog' | 'portfolio' | 'b2b' | 'analytics';
+type AdminTab = 'dashboard' | 'leads' | 'clients' | 'catalog' | 'bundles' | 'portfolio' | 'b2b' | 'analytics';
 type ClientSort = 'newest' | 'eventDate' | 'budget';
 
 interface ToastMsg {
@@ -127,6 +147,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const [leads, setLeads] = useState<Lead[]>([]);
   const [clients, setClients] = useState<ClientDossier[]>([]);
   const [catalog, setCatalog] = useState<CatalogData>({ categories: [], items: [] });
+  const [bundles, setBundles] = useState<BundleItem[]>([]);
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
   const [b2bItems, setB2bItems] = useState<B2BItem[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
@@ -134,9 +155,11 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const [isSyncing, setIsSyncing] = useState(false);
   const [isTranslating, setIsTranslating] = useState(false);
 
-  // Dashboard report currency & EUR -> MDL exchange rate
+  // Dashboard report currency & EUR -> MDL exchange rate (auto-fetched from BNM)
   const [reportCurrency, setReportCurrency] = useState<Currency>('EUR');
   const [eurToMdlRate, setEurToMdlRate] = useState<number>(19.5);
+  const [bnmDate, setBnmDate] = useState<string>('');
+  const [isFetchingBnm, setIsFetchingBnm] = useState<boolean>(false);
 
   // Filters & Sorts
   const [leadSearch, setLeadSearch] = useState('');
@@ -172,6 +195,9 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editingCatDraft, setEditingCatDraft] = useState({ ru: '', ro: '', en: '' });
 
+  const [bundleModalOpen, setBundleModalOpen] = useState(false);
+  const [editingBundle, setEditingBundle] = useState<Partial<BundleItem> | null>(null);
+
   const [portfolioModalOpen, setPortfolioModalOpen] = useState(false);
   const [editingPortfolio, setEditingPortfolio] = useState<Partial<PortfolioItem> | null>(null);
   const [portDragActive, setPortDragActive] = useState(false);
@@ -180,6 +206,15 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const [editingB2B, setEditingB2B] = useState<Partial<B2BItem> | null>(null);
   const [b2bFeaturesDraft, setB2bFeaturesDraft] = useState({ ru: '', ro: '', en: '' });
   const [b2bDragActive, setB2bDragActive] = useState(false);
+
+  // Browser Web Push state (Windows / Android / iOS PWA)
+  const [pushModalOpen, setPushModalOpen] = useState(false);
+  const [pushSupported, setPushSupported] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBlocked, setPushBlocked] = useState(false);
+  const [pushDevicesCount, setPushDevicesCount] = useState(0);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [isIosDevice, setIsIosDevice] = useState(false);
 
   const t = adminDict[lang] || adminDict.ru;
   const dateLocale = lang === 'ro' ? 'ro-RO' : 'ru-RU';
@@ -201,6 +236,8 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (confirmState) setConfirmState(null);
+        else if (pushModalOpen) setPushModalOpen(false);
+        else if (bundleModalOpen) setBundleModalOpen(false);
         else if (itemModalOpen) setItemModalOpen(false);
         else if (categoryModalOpen) setCategoryModalOpen(false);
         else if (clientModalOpen) setClientModalOpen(false);
@@ -210,19 +247,182 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmState, itemModalOpen, categoryModalOpen, clientModalOpen, portfolioModalOpen, b2bModalOpen]);
+  }, [
+    confirmState,
+    pushModalOpen,
+    bundleModalOpen,
+    itemModalOpen,
+    categoryModalOpen,
+    clientModalOpen,
+    portfolioModalOpen,
+    b2bModalOpen,
+  ]);
+
+  const fetchOfficialBnmRate = useCallback(
+    async (forceRefresh = false, notify = false) => {
+      setIsFetchingBnm(true);
+      try {
+        const res = await fetch(
+          forceRefresh ? '/api/exchange-rate?refresh=1' : '/api/exchange-rate'
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.rate && Number(data.rate) > 10) {
+            const official = Number(data.rate);
+            setEurToMdlRate(official);
+            if (data.date) setBnmDate(data.date);
+            localStorage.setItem('luxe_eur_mdl_rate', String(official));
+            if (notify) {
+              showToast(`${t.push.bnmUpdatedToast}: 1 € = ${official} ${t.dashboard.mdlUnit}`);
+            }
+          }
+        }
+      } catch {
+        // ignore network error
+      } finally {
+        setIsFetchingBnm(false);
+      }
+    },
+    [showToast, t.push.bnmUpdatedToast, t.dashboard.mdlUnit]
+  );
 
   useEffect(() => {
-    const savedRate = localStorage.getItem('luxe_eur_mdl_rate');
-    if (savedRate) {
-      const parsed = parseFloat(savedRate);
-      if (Number.isFinite(parsed) && parsed > 0) setEurToMdlRate(parsed);
-    }
     const savedCurr = localStorage.getItem('luxe_report_currency');
     if (savedCurr === 'EUR' || savedCurr === 'MDL') {
       setReportCurrency(savedCurr);
     }
+    // Automatically load official National Bank EUR rate
+    fetchOfficialBnmRate(false, false);
+  }, [fetchOfficialBnmRate]);
+
+  // Check Web Push support & current device subscription
+  const syncPushStatus = useCallback(async () => {
+    if (typeof window === 'undefined') return;
+    const ua = navigator.userAgent || '';
+    const ios =
+      /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    setIsIosDevice(ios);
+
+    const supported =
+      'serviceWorker' in navigator &&
+      'PushManager' in window &&
+      'Notification' in window;
+    setPushSupported(supported);
+
+    if (supported) {
+      setPushBlocked(Notification.permission === 'denied');
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js');
+        const sub = await reg.pushManager.getSubscription();
+        setPushEnabled(Boolean(sub));
+      } catch {
+        // ignore
+      }
+    }
+
+    try {
+      const res = await fetch('/api/admin/push');
+      if (res.ok) {
+        const data = await res.json();
+        setPushDevicesCount(Number(data.subscriptionsCount) || 0);
+      }
+    } catch {
+      // ignore
+    }
   }, []);
+
+  useEffect(() => {
+    syncPushStatus();
+  }, [syncPushStatus]);
+
+  const handleEnablePush = async () => {
+    if (!pushSupported) return;
+    setPushBusy(true);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        setPushBlocked(permission === 'denied');
+        return;
+      }
+      setPushBlocked(false);
+
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+
+      const keyRes = await fetch('/api/admin/push');
+      const keyData = await keyRes.json();
+      if (!keyData?.publicKey) {
+        throw new Error('Missing VAPID public key');
+      }
+
+      const existing = await reg.pushManager.getSubscription();
+      const sub =
+        existing ||
+        (await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+        }));
+
+      const saveRes = await fetch('/api/admin/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subscription: sub.toJSON() }),
+      });
+
+      if (saveRes.ok) {
+        setPushEnabled(true);
+        await syncPushStatus();
+        showToast(t.push.enabledToast);
+      }
+    } catch (err) {
+      console.error('Enable push error:', err);
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    setPushBusy(true);
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          await fetch(
+            `/api/admin/push?endpoint=${encodeURIComponent(sub.endpoint)}`,
+            { method: 'DELETE' }
+          );
+          await sub.unsubscribe();
+        }
+      }
+      setPushEnabled(false);
+      await syncPushStatus();
+      showToast(t.push.disabledToast);
+    } catch (err) {
+      console.error('Disable push error:', err);
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    setPushBusy(true);
+    try {
+      const res = await fetch('/api/admin/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'test' }),
+      });
+      if (res.ok) {
+        showToast(t.push.testSentToast);
+      }
+    } catch (err) {
+      console.error('Test push error:', err);
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const handleRateChange = (val: string) => {
     const num = parseFloat(val);
@@ -264,14 +464,16 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const fetchData = async () => {
     setIsLoading(true);
     try {
-      const [leadsRes, clientsRes, catRes, portRes, b2bRes, analyticsRes] = await Promise.all([
-        fetch('/api/admin/leads'),
-        fetch('/api/admin/clients'),
-        fetch('/api/admin/catalog'),
-        fetch('/api/admin/portfolio'),
-        fetch('/api/admin/b2b'),
-        fetch('/api/admin/analytics'),
-      ]);
+      const [leadsRes, clientsRes, catRes, bundlesRes, portRes, b2bRes, analyticsRes] =
+        await Promise.all([
+          fetch('/api/admin/leads'),
+          fetch('/api/admin/clients'),
+          fetch('/api/admin/catalog'),
+          fetch('/api/admin/bundles'),
+          fetch('/api/admin/portfolio'),
+          fetch('/api/admin/b2b'),
+          fetch('/api/admin/analytics'),
+        ]);
 
       if (leadsRes.ok) {
         const data = await leadsRes.json();
@@ -284,6 +486,10 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       if (catRes.ok) {
         const data = await catRes.json();
         setCatalog(data || { categories: [], items: [] });
+      }
+      if (bundlesRes.ok) {
+        const data = await bundlesRes.json();
+        setBundles(data.bundles || []);
       }
       if (portRes.ok) {
         const data = await portRes.json();
@@ -1410,6 +1616,174 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     });
   };
 
+  // --- BUNDLES (COMBO DISCOUNTS) ACTIONS ---
+  const openAddBundleModal = () => {
+    const defaultSelected = (catalog.items || []).slice(0, 2).map((it) => it.id);
+    setEditingBundle({
+      title: { ru: '', ro: '', en: '' },
+      description: { ru: '', ro: '', en: '' },
+      itemIds: defaultSelected,
+      discountPercent: 15,
+      badge: '-15% КОМБО',
+      order: bundles.length + 1,
+      active: true,
+    });
+    setBundleModalOpen(true);
+  };
+
+  const openEditBundleModal = (b: BundleItem) => {
+    setEditingBundle({
+      ...b,
+      itemIds: Array.isArray(b.itemIds) ? [...b.itemIds] : [],
+    });
+    setBundleModalOpen(true);
+  };
+
+  const handleToggleBundleItem = (itemId: string) => {
+    setEditingBundle((prev) => {
+      if (!prev) return prev;
+      const current = Array.isArray(prev.itemIds) ? prev.itemIds : [];
+      const next = current.includes(itemId)
+        ? current.filter((id) => id !== itemId)
+        : [...current, itemId];
+      return { ...prev, itemIds: next };
+    });
+  };
+
+  const handleTranslateBundleModal = async () => {
+    if (!editingBundle) return;
+    const tr = await autoTranslateFields(
+      {
+        title: editingBundle.title || { ru: '', ro: '', en: '' },
+        description: editingBundle.description || { ru: '', ro: '', en: '' },
+      },
+      true
+    );
+    if (tr) {
+      setEditingBundle((prev) =>
+        prev
+          ? {
+              ...prev,
+              title: tr.title || prev.title,
+              description: tr.description || prev.description,
+            }
+          : prev
+      );
+    }
+  };
+
+  const handleToggleBundleActive = async (b: BundleItem) => {
+    const nextActive = b.active === false;
+    setBundles((prev) =>
+      prev.map((item) => (item.id === b.id ? { ...item, active: nextActive } : item))
+    );
+    try {
+      await fetch('/api/admin/bundles', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: b.id, updates: { active: nextActive } }),
+      });
+      showToast(t.toasts.visibilityUpdated);
+    } catch (err) {
+      console.error('Failed to toggle bundle visibility', err);
+    }
+  };
+
+  const handleSaveBundle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingBundle) return;
+    const selectedIds = Array.isArray(editingBundle.itemIds) ? editingBundle.itemIds : [];
+    if (selectedIds.length < 2) {
+      showToast(t.bundles.minTwoError);
+      return;
+    }
+
+    let finalTitle = editingBundle.title || { ru: '', ro: '', en: '' };
+    let finalDesc = editingBundle.description || { ru: '', ro: '', en: '' };
+
+    if (
+      !finalTitle.ro?.trim() ||
+      !finalTitle.en?.trim() ||
+      !finalTitle.ru?.trim() ||
+      (finalDesc.ru?.trim() && (!finalDesc.ro?.trim() || !finalDesc.en?.trim()))
+    ) {
+      const tr = await autoTranslateFields(
+        { title: finalTitle, description: finalDesc },
+        false
+      );
+      if (tr) {
+        finalTitle = tr.title || finalTitle;
+        finalDesc = tr.description || finalDesc;
+      }
+    }
+
+    const baseTitle = finalTitle.ru || finalTitle.ro || finalTitle.en || '';
+    const baseDesc = finalDesc.ru || finalDesc.ro || finalDesc.en || '';
+    const pct = Math.max(1, Math.min(90, Number(editingBundle.discountPercent) || 10));
+
+    const payload = {
+      title: {
+        ru: finalTitle.ru || baseTitle,
+        ro: finalTitle.ro || baseTitle,
+        en: finalTitle.en || baseTitle,
+      },
+      description: {
+        ru: finalDesc.ru || baseDesc,
+        ro: finalDesc.ro || baseDesc,
+        en: finalDesc.en || baseDesc,
+      },
+      itemIds: selectedIds,
+      discountPercent: pct,
+      badge: editingBundle.badge || `-${pct}%`,
+      order: Number(editingBundle.order) || 1,
+      active: editingBundle.active !== false,
+    };
+
+    try {
+      if (editingBundle.id) {
+        const res = await fetch('/api/admin/bundles', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: editingBundle.id, updates: payload }),
+        });
+        if (res.ok) {
+          const { bundle } = await res.json();
+          setBundles((prev) =>
+            prev.map((b) => (b.id === bundle.id ? bundle : b))
+          );
+          showToast(t.bundles.savedToast);
+        }
+      } else {
+        const res = await fetch('/api/admin/bundles', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          const { bundle } = await res.json();
+          setBundles((prev) => [...prev, bundle]);
+          showToast(t.bundles.savedToast);
+        }
+      }
+      setBundleModalOpen(false);
+      setEditingBundle(null);
+    } catch (err) {
+      console.error('Failed to save bundle', err);
+    }
+  };
+
+  const handleDeleteBundle = (id: string) => {
+    askConfirm(t.bundles.confirmDelete, async () => {
+      setBundles((prev) => prev.filter((b) => b.id !== id));
+      try {
+        await fetch(`/api/admin/bundles?id=${id}`, { method: 'DELETE' });
+        showToast(t.bundles.deletedToast);
+      } catch (err) {
+        console.error('Failed to delete bundle', err);
+      }
+    });
+  };
+
   const createTestLead = async () => {
     const testNames = ['Анастасия Руссу', 'Mihail Cebanu', 'Victoria Moraru', 'Alexander Popov'];
     const testServices =
@@ -1573,6 +1947,14 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
               <span className={styles.badgePillMuted}>{catalog.items?.length || 0}</span>
             </button>
             <button
+              onClick={() => setActiveTab('bundles')}
+              className={`${styles.sidebarBtn} ${activeTab === 'bundles' ? styles.sidebarBtnActive : ''}`}
+            >
+              <Gift size={17} />
+              <span>{t.tabs.bundles}</span>
+              <span className={styles.badgePillMuted}>{bundles.length}</span>
+            </button>
+            <button
               onClick={() => setActiveTab('portfolio')}
               className={`${styles.sidebarBtn} ${activeTab === 'portfolio' ? styles.sidebarBtnActive : ''}`}
             >
@@ -1638,6 +2020,19 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
               ))}
             </div>
 
+            <button
+              type="button"
+              onClick={() => {
+                syncPushStatus();
+                setPushModalOpen(true);
+              }}
+              className={`${styles.actionBtn} ${pushEnabled ? styles.pushBtnActive : ''}`}
+              title={t.push.btnLabel}
+            >
+              {pushEnabled ? <BellRing size={14} /> : <Bell size={14} />}
+              <span>{t.push.btnLabel}</span>
+            </button>
+
             <button onClick={fetchData} className={styles.actionBtn} title={t.top.refresh}>
               <RefreshCw size={14} className={isLoading ? styles.spinIcon : ''} />
               <span>{t.top.refresh}</span>
@@ -1670,13 +2065,23 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                     <span>{t.dashboard.exchangeRateLabel}</span>
                     <input
                       type="number"
-                      step="0.1"
+                      step="0.01"
                       min="1"
                       value={eurToMdlRate}
                       onChange={(e) => handleRateChange(e.target.value)}
                       className={styles.rateInput}
                     />
                     <span>{t.dashboard.mdlUnit}</span>
+                    <button
+                      type="button"
+                      disabled={isFetchingBnm}
+                      onClick={() => fetchOfficialBnmRate(true, true)}
+                      className={styles.bnmSyncMiniBtn}
+                      title={bnmDate ? `BNM (${bnmDate})` : 'BNM'}
+                    >
+                      <RefreshCw size={12} className={isFetchingBnm ? styles.spinIcon : ''} />
+                      <span>{t.push.bnmAutoBtn}</span>
+                    </button>
                   </div>
 
                   <div className={styles.currencyToggle}>
@@ -2935,7 +3340,17 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                         <div className={styles.catalogBody}>
                           <span className={styles.catalogCategory}>{getLoc(cat?.name)}</span>
                           <h4 className={styles.catalogTitle}>{titleStr}</h4>
-                          <div className={styles.catalogPrice}>{formatPrice(item, lang)}</div>
+                          <div className={styles.catalogPrice}>
+                            {formatPrice(item, lang)}
+                            {(() => {
+                              const eq = formatSecondaryEquivalent(item, eurToMdlRate, lang);
+                              return eq ? (
+                                <span style={{ fontSize: '0.76rem', color: '#94a3b8', fontWeight: 500, marginLeft: '0.45rem' }}>
+                                  ({eq})
+                                </span>
+                              ) : null;
+                            })()}
+                          </div>
                           <p className={styles.catalogDesc}>{descStr}</p>
 
                           <div className={styles.catalogActions}>
@@ -3558,6 +3973,198 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
               </div>
             </div>
           )}
+
+          {/* TAB: BUNDLES & COMBO DISCOUNTS */}
+          {activeTab === 'bundles' && (
+            <div>
+              <div className={styles.pageHeader}>
+                <div>
+                  <h2 className={styles.pageTitle}>{t.bundles.title}</h2>
+                  <p className={styles.pageSubtitle}>{t.bundles.desc}</p>
+                </div>
+                <button onClick={openAddBundleModal} className={styles.primaryBtn}>
+                  <Plus size={16} />
+                  <span>{t.bundles.addBtn}</span>
+                </button>
+              </div>
+
+              {bundles.length === 0 ? (
+                <div className={styles.emptyBox}>
+                  <Gift size={42} color="#64748b" style={{ margin: '0 auto 0.75rem' }} />
+                  <h3 style={{ color: '#ffffff', marginBottom: '0.4rem' }}>
+                    {t.bundles.emptyTitle}
+                  </h3>
+                  <p style={{ color: '#94a3b8', fontSize: '0.88rem', marginBottom: '1.25rem' }}>
+                    {t.bundles.emptyDesc}
+                  </p>
+                  <button onClick={openAddBundleModal} className={styles.primaryBtn}>
+                    <Plus size={16} />
+                    <span>{t.bundles.addBtn}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className={styles.catalogGrid}>
+                  {bundles.map((b) => {
+                    const included = (b.itemIds || [])
+                      .map((id) => catalog.items.find((it) => it.id === id))
+                      .filter(Boolean) as CatalogItem[];
+
+                    let origEur = 0;
+                    for (const it of included) {
+                      const parsed = parsePriceFields(it.price, it.currency, it.priceFrom);
+                      origEur += convertCurrencyAmount(
+                        parsed.numericAmount,
+                        parsed.currency,
+                        'EUR',
+                        eurToMdlRate
+                      );
+                    }
+                    const pct = Math.max(1, Math.min(90, Number(b.discountPercent) || 10));
+                    const discEur = Math.round(origEur * (1 - pct / 100) * 100) / 100;
+                    const discMdl = Math.round(discEur * eurToMdlRate);
+
+                    return (
+                      <div
+                        key={b.id}
+                        className={styles.catalogCard}
+                        style={{ opacity: b.active === false ? 0.55 : 1 }}
+                      >
+                        <div className={styles.catalogBody} style={{ paddingTop: '1.25rem' }}>
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '0.6rem',
+                              marginBottom: '0.65rem',
+                            }}
+                          >
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                padding: '0.28rem 0.7rem',
+                                borderRadius: '999px',
+                                background: 'rgba(212, 175, 55, 0.18)',
+                                border: '1px solid rgba(212, 175, 55, 0.45)',
+                                color: '#e5c365',
+                                fontSize: '0.74rem',
+                                fontWeight: 700,
+                              }}
+                            >
+                              <Gift size={13} />
+                              {b.badge || `-${pct}%`}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleBundleActive(b)}
+                              className={styles.actionBtn}
+                              style={{ padding: '0.28rem 0.6rem', fontSize: '0.73rem' }}
+                              title={t.catalog.toggleVisibility}
+                            >
+                              {b.active === false ? <EyeOff size={13} /> : <Eye size={13} />}
+                              <span>
+                                {b.active === false
+                                  ? t.catalog.hiddenBadge
+                                  : t.catalog.activeBadge}
+                              </span>
+                            </button>
+                          </div>
+
+                          <h3 className={styles.catalogTitle}>{getLoc(b.title)}</h3>
+                          {getLoc(b.description) && (
+                            <p className={styles.catalogDesc}>{getLoc(b.description)}</p>
+                          )}
+
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              gap: '0.4rem',
+                              marginBottom: '0.9rem',
+                            }}
+                          >
+                            {included.map((it) => (
+                              <span
+                                key={it.id}
+                                style={{
+                                  fontSize: '0.75rem',
+                                  padding: '0.22rem 0.6rem',
+                                  borderRadius: '8px',
+                                  background: '#161d2d',
+                                  border: '1px solid rgba(255,255,255,0.08)',
+                                  color: '#cbd5e1',
+                                }}
+                              >
+                                + {getLoc(it.title)}
+                              </span>
+                            ))}
+                          </div>
+
+                          <div
+                            style={{
+                              padding: '0.65rem 0.85rem',
+                              borderRadius: '10px',
+                              background: '#0c1018',
+                              border: '1px solid rgba(255,255,255,0.07)',
+                              marginBottom: '0.9rem',
+                              display: 'flex',
+                              alignItems: 'baseline',
+                              justifyContent: 'space-between',
+                              flexWrap: 'wrap',
+                              gap: '0.5rem',
+                            }}
+                          >
+                            <div>
+                              {origEur > 0 && (
+                                <span
+                                  style={{
+                                    textDecoration: 'line-through',
+                                    color: '#64748b',
+                                    fontSize: '0.82rem',
+                                    marginRight: '0.5rem',
+                                  }}
+                                >
+                                  {formatAmountNumber(Math.round(origEur))} €
+                                </span>
+                              )}
+                              <strong style={{ color: '#e5c365', fontSize: '1.05rem' }}>
+                                {formatAmountNumber(discEur)} €
+                              </strong>
+                            </div>
+                            <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
+                              ≈ {formatAmountNumber(discMdl)} {t.dashboard.mdlUnit}
+                            </span>
+                          </div>
+
+                          <div className={styles.catalogActions}>
+                            <button
+                              onClick={() => openEditBundleModal(b)}
+                              className={styles.actionBtn}
+                              style={{ flex: 1, justifyContent: 'center' }}
+                            >
+                              <Edit3 size={14} />
+                              <span>{t.catalog.editBtn}</span>
+                            </button>
+                            <button
+                              onClick={() => handleDeleteBundle(b.id)}
+                              className={styles.logoutBtn}
+                              style={{ padding: '0.45rem 0.7rem' }}
+                              title={t.catalog.deleteBtn}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </main>
       </div>
 
@@ -3594,6 +4201,14 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
         >
           <Tag size={18} />
           <span>{t.tabs.catalog}</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('bundles')}
+          className={`${styles.mobileNavBtn} ${activeTab === 'bundles' ? styles.activeMobileTab : ''}`}
+        >
+          <Gift size={18} />
+          <span>{t.tabs.bundles}</span>
         </button>
 
         <button
@@ -5154,6 +5769,386 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADD / EDIT COMBO BUNDLE */}
+      {bundleModalOpen && editingBundle && (
+        <div className={styles.modalOverlay} onClick={() => setBundleModalOpen(false)}>
+          <div
+            className={styles.modalWindow}
+            style={{ maxWidth: '640px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <h3 className={styles.modalTitle}>
+                {editingBundle.id ? t.bundles.modalTitleEdit : t.bundles.modalTitleAdd}
+              </h3>
+              <button onClick={() => setBundleModalOpen(false)} className={styles.modalCloseBtn}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveBundle}>
+              {/* Universal Auto-Translate Bar */}
+              <div className={styles.aiTranslateBar}>
+                <span className={styles.aiTranslateHint}>{t.translate.hint}</span>
+                <button
+                  type="button"
+                  disabled={isTranslating}
+                  onClick={handleTranslateBundleModal}
+                  className={styles.aiTranslateBtn}
+                >
+                  {isTranslating ? (
+                    <Loader2 size={14} className={styles.spinIcon} />
+                  ) : (
+                    <Sparkles size={14} />
+                  )}
+                  <span>{isTranslating ? t.translate.translating : t.translate.btn}</span>
+                </button>
+              </div>
+
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>{t.bundles.titleRu}</label>
+                <input
+                  type="text"
+                  required
+                  placeholder={t.bundles.titleRuPlaceholder}
+                  className={styles.formInput}
+                  value={editingBundle.title?.ru || ''}
+                  onChange={(e) =>
+                    setEditingBundle({
+                      ...editingBundle,
+                      title: {
+                        ru: e.target.value,
+                        ro: editingBundle.title?.ro || '',
+                        en: editingBundle.title?.en || '',
+                      },
+                    })
+                  }
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.bundles.titleRo}</label>
+                  <input
+                    type="text"
+                    className={styles.formInput}
+                    value={editingBundle.title?.ro || ''}
+                    onChange={(e) =>
+                      setEditingBundle({
+                        ...editingBundle,
+                        title: {
+                          ru: editingBundle.title?.ru || '',
+                          ro: e.target.value,
+                          en: editingBundle.title?.en || '',
+                        },
+                      })
+                    }
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.bundles.titleEn}</label>
+                  <input
+                    type="text"
+                    className={styles.formInput}
+                    value={editingBundle.title?.en || ''}
+                    onChange={(e) =>
+                      setEditingBundle({
+                        ...editingBundle,
+                        title: {
+                          ru: editingBundle.title?.ru || '',
+                          ro: editingBundle.title?.ro || '',
+                          en: e.target.value,
+                        },
+                      })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.bundles.discountLabel}</label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max="90"
+                    className={styles.formInput}
+                    value={editingBundle.discountPercent ?? 15}
+                    onChange={(e) => {
+                      const val = Number(e.target.value) || 0;
+                      setEditingBundle({
+                        ...editingBundle,
+                        discountPercent: val,
+                        badge: `-${val}% КОМБО`,
+                      });
+                    }}
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.bundles.badgeLabel}</label>
+                  <input
+                    type="text"
+                    placeholder={t.bundles.badgePlaceholder}
+                    className={styles.formInput}
+                    value={editingBundle.badge || ''}
+                    onChange={(e) =>
+                      setEditingBundle({ ...editingBundle, badge: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              {/* Select Catalog Items Checklist */}
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>{t.bundles.selectItemsLabel}</label>
+                <div className={styles.bundleCheckGrid}>
+                  {(catalog.items || []).map((item) => {
+                    const checked = (editingBundle.itemIds || []).includes(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleToggleBundleItem(item.id)}
+                        className={`${styles.bundleCheckItem} ${checked ? styles.bundleCheckItemSelected : ''}`}
+                      >
+                        <div
+                          style={{
+                            width: '18px',
+                            height: '18px',
+                            borderRadius: '5px',
+                            border: checked ? '1px solid #d4af37' : '1px solid #475569',
+                            background: checked ? '#d4af37' : 'transparent',
+                            color: '#090b10',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {checked && <Check size={12} />}
+                        </div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div
+                            style={{
+                              fontWeight: 600,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {getLoc(item.title)}
+                          </div>
+                          <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                            {formatPrice(item, lang)}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Live Bundle Price Preview */}
+              {(() => {
+                const selected = (editingBundle.itemIds || [])
+                  .map((id) => catalog.items.find((it) => it.id === id))
+                  .filter(Boolean) as CatalogItem[];
+                let origEur = 0;
+                for (const it of selected) {
+                  const p = parsePriceFields(it.price, it.currency, it.priceFrom);
+                  origEur += convertCurrencyAmount(p.numericAmount, p.currency, 'EUR', eurToMdlRate);
+                }
+                const pct = Math.max(1, Math.min(90, Number(editingBundle.discountPercent) || 10));
+                const discEur = Math.round(origEur * (1 - pct / 100) * 100) / 100;
+                const discMdl = Math.round(discEur * eurToMdlRate);
+                return (
+                  <div className={styles.pricePreviewBox}>
+                    <span>{t.bundles.previewLabel}</span>
+                    <span className={styles.pricePreviewBadge}>
+                      <span style={{ textDecoration: 'line-through', color: '#64748b', fontWeight: 400 }}>
+                        {formatAmountNumber(Math.round(origEur))} €
+                      </span>
+                      <span>→ {formatAmountNumber(discEur)} €</span>
+                      <span style={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: 500 }}>
+                        (≈ {formatAmountNumber(discMdl)} {t.dashboard.mdlUnit})
+                      </span>
+                    </span>
+                  </div>
+                );
+              })()}
+
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>{t.bundles.descRu}</label>
+                <textarea
+                  rows={2}
+                  className={styles.formInput}
+                  value={editingBundle.description?.ru || ''}
+                  onChange={(e) =>
+                    setEditingBundle({
+                      ...editingBundle,
+                      description: {
+                        ru: e.target.value,
+                        ro: editingBundle.description?.ro || '',
+                        en: editingBundle.description?.en || '',
+                      },
+                    })
+                  }
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.bundles.descRo}</label>
+                  <textarea
+                    rows={2}
+                    className={styles.formInput}
+                    value={editingBundle.description?.ro || ''}
+                    onChange={(e) =>
+                      setEditingBundle({
+                        ...editingBundle,
+                        description: {
+                          ru: editingBundle.description?.ru || '',
+                          ro: e.target.value,
+                          en: editingBundle.description?.en || '',
+                        },
+                      })
+                    }
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.bundles.descEn}</label>
+                  <textarea
+                    rows={2}
+                    className={styles.formInput}
+                    value={editingBundle.description?.en || ''}
+                    onChange={(e) =>
+                      setEditingBundle({
+                        ...editingBundle,
+                        description: {
+                          ru: editingBundle.description?.ru || '',
+                          ro: editingBundle.description?.ro || '',
+                          en: e.target.value,
+                        },
+                      })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.1rem' }}>
+                <button type="submit" className={styles.primaryBtn}>
+                  {t.bundles.saveBtn}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBundleModalOpen(false)}
+                  className={styles.actionBtn}
+                >
+                  {t.catalog.cancelBtn}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: BROWSER PUSH NOTIFICATIONS (Windows / Android / iOS PWA) */}
+      {pushModalOpen && (
+        <div className={styles.modalOverlay} onClick={() => setPushModalOpen(false)}>
+          <div
+            className={styles.modalWindow}
+            style={{ maxWidth: '520px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <h3 className={styles.modalTitle} style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                <BellRing size={19} color="#e5c365" />
+                <span>{t.push.modalTitle}</span>
+              </h3>
+              <button onClick={() => setPushModalOpen(false)} className={styles.modalCloseBtn}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <p style={{ color: '#94a3b8', fontSize: '0.86rem', lineHeight: 1.55, marginBottom: '1.1rem' }}>
+              {t.push.modalDesc}
+            </p>
+
+            {(isIosDevice || !pushSupported) && (
+              <div className={styles.iosPushHint}>{t.push.iosHint}</div>
+            )}
+
+            <div className={styles.pushStatusBox}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                {pushEnabled ? (
+                  <CheckCircle2 size={20} color="#10b981" />
+                ) : pushBlocked ? (
+                  <BellOff size={20} color="#ef4444" />
+                ) : (
+                  <Bell size={20} color="#94a3b8" />
+                )}
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.88rem', color: '#ffffff' }}>
+                    {!pushSupported
+                      ? t.push.statusUnsupported
+                      : pushBlocked
+                        ? t.push.statusBlocked
+                        : pushEnabled
+                          ? t.push.statusOn
+                          : t.push.statusOff}
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '0.15rem' }}>
+                    {t.push.devicesLabel} <strong>{pushDevicesCount}</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              {pushSupported && !pushEnabled && !pushBlocked && (
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={handleEnablePush}
+                  className={styles.primaryBtn}
+                  style={{ width: '100%', justifyContent: 'center' }}
+                >
+                  {pushBusy ? <Loader2 size={16} className={styles.spinIcon} /> : <BellRing size={16} />}
+                  <span>{t.push.enableBtn}</span>
+                </button>
+              )}
+
+              {pushEnabled && (
+                <>
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={handleTestPush}
+                    className={styles.primaryBtn}
+                    style={{ width: '100%', justifyContent: 'center' }}
+                  >
+                    {pushBusy ? <Loader2 size={16} className={styles.spinIcon} /> : <Send size={15} />}
+                    <span>{t.push.testBtn}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={handleDisablePush}
+                    className={styles.logoutBtn}
+                    style={{ width: '100%', justifyContent: 'center' }}
+                  >
+                    <BellOff size={15} />
+                    <span>{t.push.disableBtn}</span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}

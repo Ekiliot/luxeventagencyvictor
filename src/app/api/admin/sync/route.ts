@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { supabase } from '@/lib/supabase';
-import { verifyAdminToken, getCatalog, getLeads, getPortfolio, getB2BItems } from '@/lib/db';
+import { verifyAdminToken, getCatalog, getLeads, getPortfolio, getB2BItems, getBundles } from '@/lib/db';
 
 async function checkAuth(): Promise<boolean> {
   const cookieStore = await cookies();
@@ -19,6 +19,7 @@ export async function POST() {
     const leads = await getLeads();
     const portfolio = await getPortfolio();
     const b2bItems = await getB2BItems();
+    const bundles = await getBundles();
 
     // 1. Sync Categories
     for (const cat of catalog.categories) {
@@ -105,9 +106,27 @@ export async function POST() {
       });
     }
 
+    // 6. Sync Bundles (Combo Discounts)
+    for (const b of bundles) {
+      await supabase.from('bundles').upsert({
+        id: b.id,
+        title_ru: b.title.ru,
+        title_ro: b.title.ro,
+        title_en: b.title.en,
+        description_ru: b.description.ru,
+        description_ro: b.description.ro,
+        description_en: b.description.en,
+        item_ids: b.itemIds || [],
+        discount_percent: b.discountPercent || 10,
+        badge: b.badge || '',
+        order_index: b.order || 0,
+        active: b.active !== false,
+      });
+    }
+
     return NextResponse.json({
       success: true,
-      message: 'Все категории, услуги и заявки успешно синхронизированы с Supabase!'
+      message: 'Все категории, услуги, бандлы и заявки успешно синхронизированы с Supabase!'
     });
   } catch (err: any) {
     console.error('Supabase sync error:', err);

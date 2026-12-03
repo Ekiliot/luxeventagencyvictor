@@ -5,8 +5,8 @@
   top: 1.5rem;
   left: 50%;
   transform: translateX(-50%);
-  width: 90%;
-  max-width: 1000px;
+  width: 92%;
+  max-width: 1080px;
   z-index: 100;
   
   display: flex;
@@ -128,10 +128,47 @@
 .rightGroup {
   display: flex;
   align-items: center;
-  gap: 2rem;
-  margin-left: 1rem;
-  padding-left: 2.5rem;
+  gap: 1.35rem;
+  margin-left: 0.75rem;
+  padding-left: 1.8rem;
   position: relative;
+}
+
+.cartNavBtn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(13, 13, 15, 0.14);
+  background: rgba(255, 255, 255, 0.35);
+  color: var(--foreground);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.25s ease;
+}
+
+.cartNavBtn:hover {
+  background: rgba(13, 13, 15, 0.9);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.cartNavBadge {
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #9f7d1b;
+  color: #ffffff;
+  font-size: 0.65rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .rightGroup::before {

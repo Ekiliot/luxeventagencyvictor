@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { addLead } from '@/lib/db';
+import { sendAdminPushNotification } from '@/lib/webPush';
 
 export async function POST(request: NextRequest) {
   try {
@@ -20,6 +21,13 @@ export async function POST(request: NextRequest) {
       message: message || '',
       service: service || ''
     });
+
+    // Fire-and-forget Web Push notification to all subscribed admin devices (iOS / Android / Windows)
+    sendAdminPushNotification({
+      title: `Новая заявка: ${name}`,
+      body: `${phone} — ${service || 'Обращение с сайта'}`,
+      url: '/logadmin',
+    }).catch((err) => console.error('Push notify error:', err));
 
     return NextResponse.json({ success: true, lead }, { status: 201 });
   } catch (error) {

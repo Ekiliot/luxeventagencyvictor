@@ -136,6 +136,46 @@ export function formatMoney(
 }
 
 /**
+ * Converts an amount between EUR and MDL using the BNM exchange rate.
+ */
+export function convertCurrencyAmount(
+  amount: number,
+  from: Currency,
+  to: Currency,
+  eurToMdlRate = 19.5
+): number {
+  if (from === to) return amount;
+  if (from === 'EUR' && to === 'MDL') return Math.round(amount * eurToMdlRate);
+  if (from === 'MDL' && to === 'EUR') {
+    return eurToMdlRate > 0 ? Math.round((amount / eurToMdlRate) * 100) / 100 : amount;
+  }
+  return amount;
+}
+
+/**
+ * Returns the automatic BNM MDL equivalent label for EUR items (or EUR equivalent for MDL items).
+ */
+export function formatSecondaryEquivalent(
+  item: { price: string; currency?: Currency; priceFrom?: boolean },
+  eurToMdlRate: number,
+  lang: PriceLang = 'ru'
+): string | null {
+  if (!eurToMdlRate || eurToMdlRate <= 0) return null;
+  const parsed = parsePriceFields(item.price, item.currency, item.priceFrom);
+  if (!parsed.numericAmount || parsed.numericAmount <= 0) return null;
+
+  const targetCurrency: Currency = parsed.currency === 'EUR' ? 'MDL' : 'EUR';
+  const converted = convertCurrencyAmount(
+    parsed.numericAmount,
+    parsed.currency,
+    targetCurrency,
+    eurToMdlRate
+  );
+  const prefix = parsed.priceFrom ? `${getFromPrefix(lang)} ` : '';
+  return `≈ ${prefix}${formatAmountNumber(converted)} ${getCurrencyLabel(targetCurrency, lang)}`;
+}
+
+/**
  * Extracts numeric revenue, expenses, and currency from a ClientDossier
  * (supports both new structured fields and legacy free-text `budget`).
  */

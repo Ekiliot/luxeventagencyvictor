@@ -4,6 +4,7 @@ import '../globals.css';
 export const metadata: Metadata = {
   title: 'Luxe Event Agency — Admin Workspace',
   description: 'Панель управления заявками, клиентами, прайс-листом, портфолио и финансами',
+  manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
