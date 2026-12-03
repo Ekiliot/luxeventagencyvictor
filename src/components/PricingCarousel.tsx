@@ -190,8 +190,8 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
 
       <div className={styles.trackContainer}>
         <div ref={scrollRef} className={styles.track}>
-          {/* Featured Combo Bundle Cards First */}
-          {activeBundlesWithItems.map(({ bundle, included }) => {
+          {/* Featured Combo Bundle Cards First (up to 3 on homepage carousel) */}
+          {activeBundlesWithItems.slice(0, 3).map(({ bundle, included }) => {
             let origEur = 0;
             let origMdl = 0;
             let anyFrom = false;

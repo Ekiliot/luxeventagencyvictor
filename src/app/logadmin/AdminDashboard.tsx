@@ -719,7 +719,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       }
       if (bundlesRes.ok) {
         const data = await bundlesRes.json();
-        setBundles(data.bundles || []);
+        setBundles(data.items || data.bundles || []);
       }
       if (portRes.ok) {
         const data = await portRes.json();
@@ -1977,10 +1977,13 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
           body: JSON.stringify({ id: editingBundle.id, updates: payload }),
         });
         if (res.ok) {
-          const { bundle } = await res.json();
-          setBundles((prev) =>
-            prev.map((b) => (b.id === bundle.id ? bundle : b))
-          );
+          const resData = await res.json();
+          const savedBundle: BundleItem | undefined = resData.item || resData.bundle;
+          if (savedBundle) {
+            setBundles((prev) =>
+              prev.map((b) => (b.id === savedBundle.id ? savedBundle : b))
+            );
+          }
           showToast(t.bundles.savedToast);
         }
       } else {
@@ -1990,8 +1993,11 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
           body: JSON.stringify(payload),
         });
         if (res.ok) {
-          const { bundle } = await res.json();
-          setBundles((prev) => [...prev, bundle]);
+          const resData = await res.json();
+          const savedBundle: BundleItem | undefined = resData.item || resData.bundle;
+          if (savedBundle) {
+            setBundles((prev) => [...prev, savedBundle]);
+          }
           showToast(t.bundles.savedToast);
         }
       }
@@ -4240,18 +4246,28 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                       .filter(Boolean) as CatalogItem[];
 
                     let origEur = 0;
+                    let origMdl = 0;
                     for (const it of included) {
                       const parsed = parsePriceFields(it.price, it.currency, it.priceFrom);
-                      origEur += convertCurrencyAmount(
-                        parsed.numericAmount,
-                        parsed.currency,
-                        'EUR',
-                        eurToMdlRate
-                      );
+                      if (parsed.currency === 'MDL') origMdl += parsed.numericAmount;
+                      else origEur += parsed.numericAmount;
                     }
                     const pct = Math.max(1, Math.min(90, Number(b.discountPercent) || 10));
-                    const discEur = Math.round(origEur * (1 - pct / 100) * 100) / 100;
-                    const discMdl = Math.round(discEur * eurToMdlRate);
+                    const isPureMdl = origMdl > 0 && origEur === 0;
+                    const origPrimary = isPureMdl
+                      ? origMdl
+                      : Math.round(
+                          (origEur + convertCurrencyAmount(origMdl, 'MDL', 'EUR', eurToMdlRate)) * 100
+                        ) / 100;
+                    const discPrimary = isPureMdl
+                      ? Math.round(origPrimary * (1 - pct / 100))
+                      : Math.round(origPrimary * (1 - pct / 100) * 100) / 100;
+                    const eqSecondary = isPureMdl
+                      ? convertCurrencyAmount(discPrimary, 'MDL', 'EUR', eurToMdlRate)
+                      : convertCurrencyAmount(discPrimary, 'EUR', 'MDL', eurToMdlRate);
+                    const primaryUnit = isPureMdl ? t.dashboard.mdlUnit : '€';
+                    const secondaryUnit = isPureMdl ? '€' : t.dashboard.mdlUnit;
+                    const hasMissingItems = included.length < 2;
 
                     return (
                       <div
@@ -4333,6 +4349,24 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                             ))}
                           </div>
 
+                          {hasMissingItems && (
+                            <div
+                              style={{
+                                fontSize: '0.74rem',
+                                color: '#fca5a5',
+                                background: 'rgba(239, 68, 68, 0.12)',
+                                border: '1px solid rgba(239, 68, 68, 0.3)',
+                                borderRadius: '8px',
+                                padding: '0.4rem 0.65rem',
+                                marginBottom: '0.75rem',
+                              }}
+                            >
+                              {lang === 'ro'
+                                ? '⚠️ Serviciile din acest pachet au fost șterse din catalog — nu apare pe site.'
+                                : '⚠️ Товары из этого бандла удалены из прайса — он скрыт на сайте (удалите или выберите новые).'}
+                            </div>
+                          )}
+
                           <div
                             style={{
                               padding: '0.65rem 0.85rem',
@@ -4348,7 +4382,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                             }}
                           >
                             <div>
-                              {origEur > 0 && (
+                              {origPrimary > 0 && (
                                 <span
                                   style={{
                                     textDecoration: 'line-through',
@@ -4357,15 +4391,15 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                                     marginRight: '0.5rem',
                                   }}
                                 >
-                                  {formatAmountNumber(Math.round(origEur))} €
+                                  {formatAmountNumber(origPrimary)} {primaryUnit}
                                 </span>
                               )}
                               <strong style={{ color: '#e5c365', fontSize: '1.05rem' }}>
-                                {formatAmountNumber(discEur)} €
+                                {formatAmountNumber(discPrimary)} {primaryUnit}
                               </strong>
                             </div>
                             <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-                              ≈ {formatAmountNumber(discMdl)} {t.dashboard.mdlUnit}
+                              ≈ {formatAmountNumber(eqSecondary)} {secondaryUnit}
                             </span>
                           </div>
 
@@ -6189,23 +6223,37 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                   .map((id) => catalog.items.find((it) => it.id === id))
                   .filter(Boolean) as CatalogItem[];
                 let origEur = 0;
+                let origMdl = 0;
                 for (const it of selected) {
                   const p = parsePriceFields(it.price, it.currency, it.priceFrom);
-                  origEur += convertCurrencyAmount(p.numericAmount, p.currency, 'EUR', eurToMdlRate);
+                  if (p.currency === 'MDL') origMdl += p.numericAmount;
+                  else origEur += p.numericAmount;
                 }
                 const pct = Math.max(1, Math.min(90, Number(editingBundle.discountPercent) || 10));
-                const discEur = Math.round(origEur * (1 - pct / 100) * 100) / 100;
-                const discMdl = Math.round(discEur * eurToMdlRate);
+                const isPureMdl = origMdl > 0 && origEur === 0;
+                const origPrimary = isPureMdl
+                  ? origMdl
+                  : Math.round(
+                      (origEur + convertCurrencyAmount(origMdl, 'MDL', 'EUR', eurToMdlRate)) * 100
+                    ) / 100;
+                const discPrimary = isPureMdl
+                  ? Math.round(origPrimary * (1 - pct / 100))
+                  : Math.round(origPrimary * (1 - pct / 100) * 100) / 100;
+                const eqSecondary = isPureMdl
+                  ? convertCurrencyAmount(discPrimary, 'MDL', 'EUR', eurToMdlRate)
+                  : convertCurrencyAmount(discPrimary, 'EUR', 'MDL', eurToMdlRate);
+                const primaryUnit = isPureMdl ? t.dashboard.mdlUnit : '€';
+                const secondaryUnit = isPureMdl ? '€' : t.dashboard.mdlUnit;
                 return (
                   <div className={styles.pricePreviewBox}>
                     <span>{t.bundles.previewLabel}</span>
                     <span className={styles.pricePreviewBadge}>
                       <span style={{ textDecoration: 'line-through', color: '#64748b', fontWeight: 400 }}>
-                        {formatAmountNumber(Math.round(origEur))} €
+                        {formatAmountNumber(origPrimary)} {primaryUnit}
                       </span>
-                      <span>→ {formatAmountNumber(discEur)} €</span>
+                      <span>→ {formatAmountNumber(discPrimary)} {primaryUnit}</span>
                       <span style={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: 500 }}>
-                        (≈ {formatAmountNumber(discMdl)} {t.dashboard.mdlUnit})
+                        (≈ {formatAmountNumber(eqSecondary)} {secondaryUnit})
                       </span>
                     </span>
                   </div>

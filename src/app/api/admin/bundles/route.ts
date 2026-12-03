@@ -17,7 +17,7 @@ async function checkAuth(): Promise<boolean> {
 export async function GET() {
   try {
     const items = await getBundles();
-    return NextResponse.json({ items });
+    return NextResponse.json({ items, bundles: items });
   } catch (error) {
     console.error('Bundles GET error:', error);
     return NextResponse.json({ error: 'Ошибка загрузки бандлов' }, { status: 500 });
@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
       active: body.active !== false,
     });
 
-    return NextResponse.json({ success: true, item }, { status: 201 });
+    return NextResponse.json({ success: true, item, bundle: item }, { status: 201 });
   } catch (error) {
     console.error('Bundles POST error:', error);
     return NextResponse.json({ error: 'Ошибка создания бандла' }, { status: 500 });
@@ -80,7 +80,7 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Бандл не найден' }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, item: updated });
+    return NextResponse.json({ success: true, item: updated, bundle: updated });
   } catch (error) {
     console.error('Bundles PUT error:', error);
     return NextResponse.json({ error: 'Ошибка обновления бандла' }, { status: 500 });

@@ -9,6 +9,8 @@ import { CartProvider } from "@/components/CartContext";
 import { CartDrawer } from "@/components/CartDrawer";
 import { getCatalog, getBundles } from "@/lib/db";
 
+export const dynamic = 'force-dynamic';
+
 export const metadata: Metadata = {
   title: "Luxe Event Agency | Elevate Your Brand",
   description: "Creating unforgettable premium events and powerful brand promotion.",

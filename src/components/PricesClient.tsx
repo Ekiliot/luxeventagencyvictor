@@ -37,6 +37,7 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
   } = useCart();
 
   const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [showAllBundles, setShowAllBundles] = useState<boolean>(false);
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -181,7 +182,10 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
           </div>
 
           <div className={styles.bundlesGrid}>
-            {activeBundlesWithItems.map(({ bundle, included }) => {
+            {(showAllBundles
+              ? activeBundlesWithItems
+              : activeBundlesWithItems.slice(0, 4)
+            ).map(({ bundle, included }) => {
               let origEur = 0;
               let origMdl = 0;
               let anyFrom = false;
@@ -260,6 +264,25 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
               );
             })}
           </div>
+
+          {activeBundlesWithItems.length > 4 && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1.6rem' }}>
+              <button
+                type="button"
+                onClick={() => setShowAllBundles((prev) => !prev)}
+                className={styles.tabBtn}
+                style={{ padding: '0.75rem 1.8rem', fontWeight: 600 }}
+              >
+                {showAllBundles
+                  ? ({ ru: 'Свернуть комбо-наборы', ro: 'Restrânge pachetele', en: 'Show fewer bundles' }[lang])
+                  : ({
+                      ru: `Показать все комбо-наборы (${activeBundlesWithItems.length})`,
+                      ro: `Vezi toate pachetele combo (${activeBundlesWithItems.length})`,
+                      en: `Show all combo bundles (${activeBundlesWithItems.length})`,
+                    }[lang])}
+              </button>
+            </div>
+          )}
         </motion.div>
       )}
 
