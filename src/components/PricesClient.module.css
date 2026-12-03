@@ -390,108 +390,108 @@
   box-shadow: 0 10px 24px rgba(13, 13, 15, 0.2);
 }
 
-/* Unified Vertical Ticket / Check Action Button */
+/* Horizontal Ticket Action: obsidian main + champagne-gold tear-off stub with perforation notches */
 .ticketAction {
+  --stub-w: 124px;
+  --notch: 9px;
   position: relative;
   margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  border-radius: 18px;
-  box-shadow: 0 12px 28px rgba(13, 13, 15, 0.12);
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease;
+  filter: drop-shadow(0 12px 20px rgba(13, 13, 15, 0.22));
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), filter 0.3s ease;
 }
 
 .ticketAction:hover {
   transform: translateY(-2px);
-  box-shadow: 0 16px 36px rgba(13, 13, 15, 0.18);
+  filter: drop-shadow(0 16px 26px rgba(13, 13, 15, 0.3));
 }
 
-.ticketTopBtn {
-  width: 100%;
-  padding: 0.95rem 1.25rem;
-  border: 1px solid rgba(20, 20, 22, 0.95);
-  border-bottom: none;
-  border-radius: 18px 18px 0 0;
+.ticketBody {
+  display: flex;
+  align-items: stretch;
+  min-height: 64px;
+  border-radius: 20px;
+  overflow: hidden;
+  -webkit-mask:
+    radial-gradient(circle var(--notch) at calc(100% - var(--stub-w) + 1px) 0, #0000 96%, #000),
+    radial-gradient(circle var(--notch) at calc(100% - var(--stub-w) + 1px) 100%, #0000 96%, #000);
+  -webkit-mask-composite: source-in;
+  mask:
+    radial-gradient(circle var(--notch) at calc(100% - var(--stub-w) + 1px) 0, #0000 96%, #000),
+    radial-gradient(circle var(--notch) at calc(100% - var(--stub-w) + 1px) 100%, #0000 96%, #000);
+  mask-composite: intersect;
+}
+
+.ticketMain {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0.9rem 1rem;
+  border: none;
   background: linear-gradient(135deg, #141416 0%, #2c2c33 100%);
   color: #ffffff;
   font-family: 'Cinzel', serif;
-  font-size: 0.84rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.55rem;
-  cursor: pointer;
-  transition: background 0.25s ease;
-}
-
-.ticketTopBtn:hover {
-  background: linear-gradient(135deg, #1e1e23 0%, #3a3a43 100%);
-}
-
-.ticketTearLine {
-  position: relative;
-  height: 0;
-  border-top: 1.5px dashed rgba(159, 125, 27, 0.55);
-  background: transparent;
-  z-index: 2;
-}
-
-.ticketTearLine::before,
-.ticketTearLine::after {
-  content: '';
-  position: absolute;
-  top: -7px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #d2d2da;
-  box-shadow: inset 0 0 0 1px rgba(13, 13, 15, 0.14);
-}
-
-.ticketTearLine::before {
-  left: -7px;
-}
-
-.ticketTearLine::after {
-  right: -7px;
-}
-
-.ticketStubBtn {
-  width: 100%;
-  padding: 0.78rem 1.25rem;
-  border: 1px solid rgba(13, 13, 15, 0.16);
-  border-top: none;
-  border-radius: 0 0 18px 18px;
-  background: rgba(255, 255, 255, 0.74);
-  color: var(--foreground);
-  font-family: 'Cinzel', serif;
-  font-size: 0.78rem;
+  font-size: 0.86rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: 0.6rem;
   cursor: pointer;
-  transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+  transition: background 0.25s ease;
 }
 
-.ticketStubBtn:hover {
-  background: #ffffff;
+.ticketMain:hover {
+  background: linear-gradient(135deg, #1e1e23 0%, #3a3a43 100%);
+}
+
+.ticketStub {
+  box-sizing: border-box;
+  width: var(--stub-w);
+  flex-shrink: 0;
+  padding: 0.5rem 0.4rem 0.5rem 0.55rem;
+  border: none;
+  border-left: 2px dashed rgba(255, 255, 255, 0.5);
+  background: linear-gradient(160deg, #b89225 0%, #8c6b11 100%);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  cursor: pointer;
+  transition: filter 0.25s ease, background 0.25s ease;
+}
+
+.ticketStub:hover {
+  filter: brightness(1.1);
 }
 
 .ticketStubAdded {
-  background: linear-gradient(135deg, rgba(159, 125, 27, 0.18) 0%, rgba(184, 146, 37, 0.1) 100%);
-  border-color: rgba(159, 125, 27, 0.45);
-  color: #6e540d;
+  background: linear-gradient(160deg, #7a5f10 0%, #54410a 100%);
 }
 
-.ticketStubAdded:hover {
-  background: linear-gradient(135deg, rgba(159, 125, 27, 0.25) 0%, rgba(184, 146, 37, 0.15) 100%);
+.ticketStubLabel {
+  font-family: 'Inter', sans-serif;
+  font-size: 0.58rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.82);
+  white-space: nowrap;
+}
+
+.ticketStubWord {
+  font-family: 'Cinzel', serif;
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #ffffff;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
 }
 
 .cardDesc {

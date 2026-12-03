@@ -75,6 +75,12 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
     },
   }[lang];
 
+  const stub = {
+    ru: { label: 'Добавить', word: 'в корзину', inLabel: 'В корзине' },
+    ro: { label: 'Adaugă', word: 'în coș', inLabel: 'În coș' },
+    en: { label: 'Add to', word: 'cart', inLabel: 'In cart' },
+  }[lang];
+
   const getLoc = (obj: any): string => {
     if (!obj) return '';
     if (typeof obj === 'string') return obj;
@@ -342,27 +348,40 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                   )}
 
                   <div className={styles.ticketAction}>
-                    <button
-                      type="button"
-                      onClick={() => openBooking(item)}
-                      className={styles.ticketTopBtn}
-                    >
-                      <span>{dict.orderBtn || 'Оставить заявку'}</span>
-                      <ArrowRight size={15} />
-                    </button>
+                    <div className={styles.ticketBody}>
+                      <button
+                        type="button"
+                        onClick={() => openBooking(item)}
+                        className={styles.ticketMain}
+                      >
+                        <span>{dict.orderBtn || 'Оставить заявку'}</span>
+                        <ArrowRight size={16} />
+                      </button>
 
-                    <div className={styles.ticketTearLine} aria-hidden="true" />
-
-                    <button
-                      type="button"
-                      onClick={() => (inCart ? openCart() : addItem(item.id, false))}
-                      className={`${styles.ticketStubBtn} ${inCart ? styles.ticketStubAdded : ''}`}
-                    >
-                      {inCart ? <Check size={15} /> : <ShoppingBag size={15} />}
-                      <span>
-                        {inCart ? `${ui.inCart} (${qty})` : ui.addToCart}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => (inCart ? openCart() : addItem(item.id, false))}
+                        className={`${styles.ticketStub} ${inCart ? styles.ticketStubAdded : ''}`}
+                        aria-label={inCart ? stub.inLabel : `${stub.label} ${stub.word}`}
+                      >
+                        <span className={styles.ticketStubLabel}>
+                          {inCart ? stub.inLabel : stub.label}
+                        </span>
+                        <span className={styles.ticketStubWord}>
+                          {inCart ? (
+                            <>
+                              <Check size={14} />
+                              <span>×{qty}</span>
+                            </>
+                          ) : (
+                            <>
+                              <ShoppingBag size={14} />
+                              <span>{stub.word}</span>
+                            </>
+                          )}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </motion.div>

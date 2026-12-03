@@ -141,6 +141,12 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
       en: 'Transparent rates for luxury decor, photozones, and full event planning',
     }[lang] || 'Прозрачные тарифы';
 
+  const stub = {
+    ru: { label: 'Добавить', word: 'в корзину', inLabel: 'В корзине' },
+    ro: { label: 'Adaugă', word: 'în coș', inLabel: 'În coș' },
+    en: { label: 'Add to', word: 'cart', inLabel: 'In cart' },
+  }[lang];
+
   const comboLabel =
     {
       ru: 'ВЫГОДНОЕ КОМБО',
@@ -308,29 +314,37 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                   <p className={styles.desc}>{descStr}</p>
 
                   <div className={styles.ticketAction}>
-                    <button
-                      type="button"
-                      onClick={() => openBooking(item)}
-                      className={styles.ticketTopBtn}
-                    >
-                      <span>{dict?.orderBtn || 'Забронировать'}</span>
-                      <ArrowRight size={14} />
-                    </button>
+                    <div className={styles.ticketBody}>
+                      <button
+                        type="button"
+                        onClick={() => openBooking(item)}
+                        className={styles.ticketMain}
+                      >
+                        <span>{dict?.orderBtn || 'Забронировать'}</span>
+                        <ArrowRight size={14} />
+                      </button>
 
-                    <div className={styles.ticketTearLine} aria-hidden="true" />
-
-                    <button
-                      type="button"
-                      onClick={() => (inCart ? openCart() : addItem(item.id, false))}
-                      className={`${styles.ticketStubBtn} ${inCart ? styles.ticketStubAdded : ''}`}
-                    >
-                      {inCart ? <Check size={14} /> : <ShoppingBag size={14} />}
-                      <span>
-                        {inCart
-                          ? ({ ru: 'В корзине', ro: 'În coș', en: 'In Cart' }[lang] || 'В корзине')
-                          : ({ ru: 'Добавить в корзину', ro: 'Adaugă în coș', en: 'Add to Cart' }[lang] || 'В корзину')}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => (inCart ? openCart() : addItem(item.id, false))}
+                        className={`${styles.ticketStub} ${inCart ? styles.ticketStubAdded : ''}`}
+                        aria-label={inCart ? stub.inLabel : `${stub.label} ${stub.word}`}
+                      >
+                        <span className={styles.ticketStubLabel}>
+                          {inCart ? stub.inLabel : stub.label}
+                        </span>
+                        <span className={styles.ticketStubWord}>
+                          {inCart ? (
+                            <Check size={14} />
+                          ) : (
+                            <>
+                              <ShoppingBag size={13} />
+                              <span>{stub.word}</span>
+                            </>
+                          )}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
