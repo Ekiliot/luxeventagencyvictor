@@ -214,6 +214,45 @@ export async function removePushSubscription(endpoint: string): Promise<void> {
   }
 }
 
+export function parseDeviceLabel(ua = ''): string {
+  const s = ua.toLowerCase();
+  const os = s.includes('iphone')
+    ? 'iPhone'
+    : s.includes('ipad')
+      ? 'iPad'
+      : s.includes('android')
+        ? 'Android'
+        : s.includes('windows')
+          ? 'Windows PC'
+          : s.includes('mac os') || s.includes('macintosh')
+            ? 'Mac'
+            : s.includes('linux')
+              ? 'Linux'
+              : 'Device';
+
+  const browser = s.includes('edg/')
+    ? 'Edge'
+    : s.includes('opr/') || s.includes('opera')
+      ? 'Opera'
+      : s.includes('firefox')
+        ? 'Firefox'
+        : s.includes('chrome') || s.includes('crios')
+          ? 'Chrome'
+          : s.includes('safari')
+            ? 'Safari'
+            : 'Browser';
+
+  return `${os} · ${browser}`;
+}
+
+export interface PushDeliveryDetail {
+  id: string;
+  device: string;
+  ok: boolean;
+  statusCode?: number;
+  error?: string;
+}
+
 /**
  * Broadcasts a Web Push notification to all subscribed admin browsers (Windows, Android, iOS PWA).
  */
@@ -221,9 +260,14 @@ export async function sendAdminPushNotification(payload: {
   title: string;
   body: string;
   url?: string;
-}): Promise<{ sent: number; failed: number; lastError?: string }> {
+}): Promise<{
+  sent: number;
+  failed: number;
+  lastError?: string;
+  results: PushDeliveryDetail[];
+}> {
   const subs = await getPushSubscriptions();
-  if (subs.length === 0) return { sent: 0, failed: 0 };
+  if (subs.length === 0) return { sent: 0, failed: 0, results: [] };
 
   const vapid = await getOrCreateVapidKeys();
   setVapidDetails(
@@ -235,11 +279,13 @@ export async function sendAdminPushNotification(payload: {
   let sent = 0;
   let failed = 0;
   let lastError: string | undefined;
+  const results: PushDeliveryDetail[] = [];
 
   await Promise.all(
     subs.map(async (s) => {
+      const device = parseDeviceLabel(s.userAgent);
       try {
-        await sendNotification(
+        const res = await sendNotification(
           {
             endpoint: s.endpoint,
             keys: s.keys,
@@ -249,12 +295,21 @@ export async function sendAdminPushNotification(payload: {
             body: payload.body,
             url: payload.url || '/logadmin',
           }),
-          { TTL: 86400, urgency: 'high' }
+          { TTL: 86400, urgency: 'high', timeout: 6000 }
         );
         sent += 1;
+        results.push({ id: s.id, device, ok: true, statusCode: res.statusCode });
       } catch (err: any) {
         failed += 1;
-        lastError = err?.body || err?.message || `HTTP ${err?.statusCode || 'error'}`;
+        const errMsg = err?.body || err?.message || `HTTP ${err?.statusCode || 'error'}`;
+        lastError = errMsg;
+        results.push({
+          id: s.id,
+          device,
+          ok: false,
+          statusCode: err?.statusCode,
+          error: errMsg,
+        });
         if (err?.statusCode === 404 || err?.statusCode === 410) {
           await removePushSubscription(s.endpoint);
         }
@@ -262,5 +317,5 @@ export async function sendAdminPushNotification(payload: {
     })
   );
 
-  return { sent, failed, lastError };
+  return { sent, failed, lastError, results };
 }

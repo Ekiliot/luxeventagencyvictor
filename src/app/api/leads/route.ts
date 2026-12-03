@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
           body: `${phone} — ${service || 'Обращение с сайта'}`,
           url: '/logadmin',
         }),
-        new Promise((resolve) => setTimeout(resolve, 4500)),
+        new Promise((resolve) => setTimeout(resolve, 8000)),
       ]);
     } catch (err) {
       console.error('Push notify error:', err);

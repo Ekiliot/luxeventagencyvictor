@@ -8,6 +8,7 @@ import {
   savePushSubscription,
   removePushSubscription,
   sendAdminPushNotification,
+  parseDeviceLabel,
 } from '@/lib/webPush';
 
 async function checkAuth(): Promise<boolean> {
@@ -36,6 +37,13 @@ export async function GET(request: NextRequest) {
       publicKey: vapid.publicKey,
       subscriptionsCount: subs.length,
       deviceRegisteredInDb,
+      devices: subs.map((s) => ({
+        id: s.id,
+        endpoint: s.endpoint,
+        label: parseDeviceLabel(s.userAgent),
+        createdAt: s.createdAt,
+        isCurrent: Boolean(endpointParam && s.endpoint === endpointParam),
+      })),
       supabaseReady: dbCheck.ready,
       supabaseError: dbCheck.error || null,
     });

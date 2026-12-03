@@ -213,6 +213,12 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBlocked, setPushBlocked] = useState(false);
   const [pushDevicesCount, setPushDevicesCount] = useState(0);
+  const [pushDevices, setPushDevices] = useState<
+    Array<{ id: string; endpoint: string; label: string; createdAt: string; isCurrent: boolean }>
+  >([]);
+  const [pushTestResults, setPushTestResults] = useState<
+    Array<{ id: string; device: string; ok: boolean; statusCode?: number; error?: string }>
+  >([]);
   const [pushSupabaseReady, setPushSupabaseReady] = useState(true);
   const [pushStatusNote, setPushStatusNote] = useState('');
   const [swPushConfirmedAt, setSwPushConfirmedAt] = useState<string>('');
@@ -365,6 +371,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
           vapidPublicKeyRef.current = data.publicKey;
         }
         setPushDevicesCount(Number(data.subscriptionsCount) || 0);
+        setPushDevices(Array.isArray(data.devices) ? data.devices : []);
         setPushSupabaseReady(data.supabaseReady !== false);
 
         if (localSub && data.publicKey) {
@@ -591,9 +598,25 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     }
   };
 
+  const handleRemovePushDevice = async (endpoint: string) => {
+    setPushBusy(true);
+    try {
+      await fetch(`/api/admin/push?endpoint=${encodeURIComponent(endpoint)}`, {
+        method: 'DELETE',
+      });
+      await syncPushStatus();
+      showToast(t.push.disabledToast);
+    } catch {
+      // ignore
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
   const handleTestPush = async () => {
     setPushBusy(true);
     setPushStatusNote('');
+    setPushTestResults([]);
     try {
       const res = await fetch('/api/admin/push', {
         method: 'POST',
@@ -602,6 +625,9 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       });
       const data = await res.json();
       if (res.ok) {
+        if (Array.isArray(data.results)) {
+          setPushTestResults(data.results);
+        }
         if ((data.sent || 0) > 0) {
           showToast(`${t.push.testSentToast} (${data.sent})`);
         } else {
@@ -6349,6 +6375,83 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                 {lang === 'ro'
                   ? `✓ Semnalul Push a ajuns în browser la ${swPushConfirmedAt}! Dacă fereastra de sistem Windows nu a apărut în colțul ecranului, verificați în Windows: Setări → Sistem → Notificări → activați pentru Chrome/Edge și opriți modul «Nu deranjați / Asistență pentru concentrare».`
                   : `✓ Сигнал Web Push доставлен в ваш браузер (${swPushConfirmedAt})! Если системное всплывающее окно Windows в углу экрана не появилось — откройте Параметры Windows → Система → Уведомления, включите уведомления для вашего браузера (Chrome/Edge) и выключите режим «Не беспокоить / Фокусировка внимания».`}
+              </div>
+            )}
+
+            {pushDevices.length > 0 && (
+              <div
+                style={{
+                  marginBottom: '1rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.45rem',
+                }}
+              >
+                <div style={{ fontSize: '0.74rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                  {lang === 'ro' ? 'Dispozitive conectate în baza de date:' : 'Все подключённые устройства в базе:'}
+                </div>
+                {pushDevices.map((dev) => {
+                  const testRes = pushTestResults.find((r) => r.id === dev.id);
+                  return (
+                    <div
+                      key={dev.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.5rem',
+                        padding: '0.55rem 0.75rem',
+                        borderRadius: '10px',
+                        background: dev.isCurrent ? 'rgba(212, 175, 55, 0.1)' : '#0c1018',
+                        border: dev.isCurrent
+                          ? '1px solid rgba(212, 175, 55, 0.35)'
+                          : '1px solid rgba(255, 255, 255, 0.08)',
+                        fontSize: '0.8rem',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ color: '#ffffff', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                          <span>{dev.label}</span>
+                          {dev.isCurrent && (
+                            <span
+                              style={{
+                                fontSize: '0.66rem',
+                                padding: '1px 6px',
+                                borderRadius: '999px',
+                                background: 'rgba(212, 175, 55, 0.2)',
+                                color: '#e5c365',
+                              }}
+                            >
+                              {lang === 'ro' ? 'Acest dispozitiv' : 'Это устройство'}
+                            </span>
+                          )}
+                        </div>
+                        {testRes && (
+                          <div
+                            style={{
+                              fontSize: '0.72rem',
+                              marginTop: '0.15rem',
+                              color: testRes.ok ? '#34d399' : '#f87171',
+                            }}
+                          >
+                            {testRes.ok
+                              ? `✓ Доставлено сервером (HTTP ${testRes.statusCode || 201})`
+                              : `✕ Ошибка: ${testRes.error || 'failed'}`}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={pushBusy}
+                        onClick={() => handleRemovePushDevice(dev.endpoint)}
+                        className={styles.iconBtnSmall}
+                        title={t.catalog.deleteBtn}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
