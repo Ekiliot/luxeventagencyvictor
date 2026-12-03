@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Check,
@@ -38,8 +38,14 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
 
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [showAllBundles, setShowAllBundles] = useState<boolean>(false);
+  const [shuffleSeed, setShuffleSeed] = useState<number>(0);
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+
+  // Pick a fresh organic placement order on client mount (hydration-safe)
+  useEffect(() => {
+    setShuffleSeed(Math.floor(Math.random() * 10000) + 1);
+  }, []);
 
   // Booking Form State
   const [bookingForm, setBookingForm] = useState({
@@ -96,15 +102,60 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
       ? items
       : items.filter((item) => item.categoryId === activeCategory);
 
-  const activeBundlesWithItems = (bundles || [])
-    .filter((b) => b.active !== false)
-    .map((b) => {
-      const included = b.itemIds
-        .map((id) => items.find((it) => it.id === id))
-        .filter(Boolean) as CatalogItem[];
-      return { bundle: b, included };
-    })
-    .filter((entry) => entry.included.length >= 2);
+  const activeBundlesWithItems = useMemo(
+    () =>
+      (bundles || [])
+        .filter((b) => b.active !== false)
+        .map((b) => {
+          const included = b.itemIds
+            .map((id) => items.find((it) => it.id === id))
+            .filter(Boolean) as CatalogItem[];
+          return { bundle: b, included };
+        })
+        .filter((entry) => entry.included.length >= 2),
+    [bundles, items]
+  );
+
+  // Interleave aesthetic double-width spotlight bundle cards at organic spots inside the catalog grid
+  const catalogGridEntries = useMemo(() => {
+    type GridEntry =
+      | { kind: 'item'; item: CatalogItem }
+      | { kind: 'bundle'; entry: (typeof activeBundlesWithItems)[number] };
+
+    const result: GridEntry[] = [];
+    const eligibleBundles =
+      activeCategory === 'all'
+        ? activeBundlesWithItems
+        : activeBundlesWithItems.filter(({ included }) =>
+            included.some((it) => it.categoryId === activeCategory)
+          );
+
+    // Pick a varied subset using shuffleSeed (deterministic on SSR when seed === 0, randomized on client)
+    const pool = [...eligibleBundles];
+    if (shuffleSeed > 0 && pool.length > 1) {
+      let s = shuffleSeed;
+      for (let i = pool.length - 1; i > 0; i--) {
+        s = (s * 1664525 + 1013904223) % 4294967296;
+        const j = s % (i + 1);
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+    }
+
+    // Insert a double-width bundle card after ~2nd, ~6th, ~10th regular item (varied slightly by seed)
+    const offset = shuffleSeed > 0 ? shuffleSeed % 2 : 0;
+    const insertAfterIndices = new Set<number>([1 + offset, 5 + offset, 9 + offset]);
+    let bundleCursor = 0;
+
+    filteredItems.forEach((item, index) => {
+      result.push({ kind: 'item', item });
+      if (insertAfterIndices.has(index) && bundleCursor < pool.length && bundleCursor < 3) {
+        result.push({ kind: 'bundle', entry: pool[bundleCursor] });
+        bundleCursor += 1;
+      }
+    });
+
+    return result;
+  }, [filteredItems, activeBundlesWithItems, activeCategory, shuffleSeed]);
 
   const openBooking = (item: CatalogItem) => {
     setSelectedItem(item);
@@ -310,10 +361,125 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
         ))}
       </motion.div>
 
-      {/* Grid of Minimal Luxury Price Cards */}
+      {/* Grid of Minimal Luxury Price Cards + Aesthetic Inline Double-Width Value Offers */}
       <motion.div className={styles.grid} layout transition={{ duration: 0.4 }}>
         <AnimatePresence>
-          {filteredItems.map((item, idx) => {
+          {catalogGridEntries.map((gridEntry, idx) => {
+            if (gridEntry.kind === 'bundle') {
+              const { bundle, included } = gridEntry.entry;
+              let origEur = 0;
+              let origMdl = 0;
+              let anyFrom = false;
+              for (const it of included) {
+                const parsed = parsePriceFields(it.price, it.currency, it.priceFrom);
+                if (parsed.priceFrom) anyFrom = true;
+                if (parsed.currency === 'MDL') origMdl += parsed.numericAmount;
+                else origEur += parsed.numericAmount;
+              }
+              const pct = Math.max(1, Math.min(90, Number(bundle.discountPercent) || 10));
+              const newEur = Math.round(origEur * (1 - pct / 100) * 100) / 100;
+              const newMdl = Math.round(origMdl * (1 - pct / 100));
+              const isTrio = included.length >= 3;
+              const eyebrowText = isTrio
+                ? ({
+                    ru: 'Выгодное предложение · Трио',
+                    ro: 'Ofertă Specială · Trio',
+                    en: 'Special Value Offer · Trio',
+                  }[lang])
+                : ({
+                    ru: 'Выгодное предложение · Дуэт',
+                    ro: 'Ofertă Specială · Duo',
+                    en: 'Special Value Offer · Duo',
+                  }[lang]);
+
+              return (
+                <motion.div
+                  key={`inline_${bundle.id}_${idx}`}
+                  layout
+                  initial={{ opacity: 0, y: 30 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.98 }}
+                  transition={{ duration: 0.5, delay: Math.min(idx * 0.03, 0.25) }}
+                  className={styles.inlineDoubleCard}
+                >
+                  <div
+                    className={`${styles.inlineDoubleVisual} ${
+                      isTrio ? styles.inlineDoubleVisualThree : styles.inlineDoubleVisualTwo
+                    }`}
+                  >
+                    <span className={styles.inlineDoubleFloatBadge}>
+                      <Sparkles size={12} />
+                      <span>{bundle.badge || `-${pct}%`}</span>
+                    </span>
+
+                    {included.slice(0, 3).map((it) => (
+                      <div key={it.id} className={styles.inlineDoublePhotoWrap}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={
+                            it.image ||
+                            '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg'
+                          }
+                          alt={getLoc(it.title)}
+                          className={styles.inlineDoublePhoto}
+                          loading="lazy"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src =
+                              '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg';
+                          }}
+                        />
+                      </div>
+                    ))}
+
+                    {!isTrio && (
+                      <span className={styles.inlineDoublePlus} aria-hidden="true">
+                        +
+                      </span>
+                    )}
+                  </div>
+
+                  <div className={styles.inlineDoubleBody}>
+                    <span className={styles.inlineDoubleEyebrow}>{eyebrowText}</span>
+                    <h3 className={styles.inlineDoubleTitle}>{getLoc(bundle.title)}</h3>
+                    {getLoc(bundle.description) && (
+                      <p className={styles.inlineDoubleDesc}>{getLoc(bundle.description)}</p>
+                    )}
+
+                    <div className={styles.bundleIncludedList}>
+                      {included.map((it) => (
+                        <span key={it.id} className={styles.bundleIncludedChip}>
+                          + {getLoc(it.title)}
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className={styles.inlineDoubleFooter}>
+                      <div>
+                        {(origEur > 0 || origMdl > 0) && (
+                          <div className={styles.bundleOldPrice}>
+                            {formatDualCurrencyTotals(origEur, origMdl, lang, anyFrom)}
+                          </div>
+                        )}
+                        <div className={styles.bundleNewPrice}>
+                          {formatDualCurrencyTotals(newEur, newMdl, lang, anyFrom)}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        className={styles.bundleAddBtn}
+                        onClick={() => addBundle(bundle)}
+                      >
+                        <ShoppingBag size={15} />
+                        <span>{ui.addBundleBtn}</span>
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              );
+            }
+
+            const item = gridEntry.item;
             const category = categories.find((c) => c.id === item.categoryId);
             const categoryName = category ? getLoc(category.name) : '';
             const title = getLoc(item.title);
@@ -328,7 +494,7 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                 initial={{ opacity: 0, y: 30 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.98 }}
-                transition={{ duration: 0.5, delay: idx * 0.04 }}
+                transition={{ duration: 0.5, delay: Math.min(idx * 0.03, 0.25) }}
                 className={styles.card}
               >
                 <div className={styles.imageWrapper}>

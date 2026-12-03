@@ -353,30 +353,103 @@ export function CartDrawer() {
                       </div>
                     )}
 
-                    {/* Smart Bundle Upsells */}
-                    {suggestedBundles.slice(0, 2).map(({ bundle, missingItems }) => (
-                      <div key={bundle.id} className={styles.upsellBox}>
-                        <div className={styles.upsellText}>
-                          <Gift
-                            size={14}
-                            style={{ display: 'inline', verticalAlign: '-2px', marginRight: '5px', color: '#9f7d1b' }}
-                          />
-                          <strong>{t.upsellPrefix}</strong> {getLoc(bundle.title)} —{' '}
-                          {missingItems.map((m) => `«${getLoc(m.title)}»`).join(' + ')} (
-                          <strong>-{bundle.discountPercent}%</strong>)
+                    {/* Smart Bundle Upsells: at most 1 Double (2 items) + 1 Triple (3+ items) */}
+                    {(() => {
+                      const pickBest = (list: typeof suggestedBundles) =>
+                        [...list].sort((a, b) => {
+                          if (a.missingItems.length !== b.missingItems.length) {
+                            return a.missingItems.length - b.missingItems.length;
+                          }
+                          return b.potentialDiscountPercent - a.potentialDiscountPercent;
+                        })[0];
+
+                      const bestDouble = pickBest(
+                        suggestedBundles.filter((s) => s.bundle.itemIds.length === 2)
+                      );
+                      const bestTriple = pickBest(
+                        suggestedBundles.filter((s) => s.bundle.itemIds.length >= 3)
+                      );
+
+                      const curated = [
+                        bestDouble
+                          ? {
+                              ...bestDouble,
+                              kindLabel: {
+                                ru: 'Двойное предложение',
+                                ro: 'Ofertă Duo',
+                                en: 'Double Offer',
+                              }[lang],
+                            }
+                          : null,
+                        bestTriple
+                          ? {
+                              ...bestTriple,
+                              kindLabel: {
+                                ru: 'Тройное предложение',
+                                ro: 'Ofertă Trio',
+                                en: 'Triple Offer',
+                              }[lang],
+                            }
+                          : null,
+                      ].filter(Boolean) as Array<
+                        (typeof suggestedBundles)[number] & { kindLabel: string }
+                      >;
+
+                      return curated.map(({ bundle, missingItems, kindLabel }) => (
+                        <div key={bundle.id} className={styles.upsellBox}>
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '0.4rem',
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: '0.68rem',
+                                fontWeight: 700,
+                                textTransform: 'uppercase',
+                                letterSpacing: '0.08em',
+                                color: '#8c6b11',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.3rem',
+                              }}
+                            >
+                              <Gift size={13} color="#9f7d1b" />
+                              {kindLabel}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                padding: '0.15rem 0.5rem',
+                                borderRadius: '999px',
+                                background: 'linear-gradient(135deg, #b89225 0%, #9f7d1b 100%)',
+                                color: '#ffffff',
+                              }}
+                            >
+                              -{bundle.discountPercent}%
+                            </span>
+                          </div>
+                          <div className={styles.upsellText}>
+                            <strong>{getLoc(bundle.title)}</strong> —{' '}
+                            {missingItems.map((m) => `«${getLoc(m.title)}»`).join(' + ')}
+                          </div>
+                          <button
+                            type="button"
+                            className={styles.upsellAddBtn}
+                            onClick={() => addBundle(bundle)}
+                          >
+                            <Plus size={13} />
+                            <span>
+                              {t.upsellAction} (-{bundle.discountPercent}%)
+                            </span>
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          className={styles.upsellAddBtn}
-                          onClick={() => addBundle(bundle)}
-                        >
-                          <Plus size={13} />
-                          <span>
-                            {t.upsellAction} (-{bundle.discountPercent}%)
-                          </span>
-                        </button>
-                      </div>
-                    ))}
+                      ));
+                    })()}
                   </>
                 )}
               </div>
