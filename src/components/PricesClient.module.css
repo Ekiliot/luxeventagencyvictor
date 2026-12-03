@@ -87,6 +87,7 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-auto-flow: dense;
   gap: 2.5rem;
 }
 
@@ -390,34 +391,38 @@
   box-shadow: 0 10px 24px rgba(13, 13, 15, 0.2);
 }
 
-/* Inline Double-Width Editorial Spotlight Bundle Card inside Catalog Grid */
+/* Inline Double-Width Bundle Card — Same Luxury Glass Visual as Regular .card, Spanning 2 Cells */
 .inlineDoubleCard {
   grid-column: span 2;
   position: relative;
+  background: var(--glass-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--glass-border);
   border-radius: 28px;
-  padding: 1.65rem;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.76) 0%, rgba(235, 229, 211, 0.7) 100%);
-  border: 1px solid rgba(159, 125, 27, 0.42);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  box-shadow: 0 24px 54px rgba(13, 13, 15, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  display: grid;
-  grid-template-columns: 1.05fr 1fr;
-  gap: 1.85rem;
-  align-items: stretch;
-  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s ease;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 20px 40px rgba(13, 13, 15, 0.04);
 }
 
 .inlineDoubleCard:hover {
   transform: translateY(-6px);
-  box-shadow: 0 32px 64px rgba(13, 13, 15, 0.13);
+  border-color: rgba(159, 125, 27, 0.35);
+  box-shadow: 0 30px 60px rgba(13, 13, 15, 0.09);
 }
 
 .inlineDoubleVisual {
   position: relative;
+  width: 100%;
+  height: 260px;
+  border-radius: 20px;
+  overflow: hidden;
   display: grid;
-  gap: 0.65rem;
-  min-height: 290px;
+  gap: 4px;
+  background: #e2e2ea;
+  margin-bottom: 1.5rem;
 }
 
 .inlineDoubleVisualTwo {
@@ -430,12 +435,10 @@
 
 .inlineDoublePhotoWrap {
   position: relative;
-  border-radius: 20px;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   background: #e2e2ea;
-  height: 100%;
-  min-height: 260px;
-  box-shadow: 0 10px 25px rgba(13, 13, 15, 0.08);
 }
 
 .inlineDoublePhoto {
@@ -446,7 +449,7 @@
 }
 
 .inlineDoubleCard:hover .inlineDoublePhoto {
-  transform: scale(1.05);
+  transform: scale(1.04);
 }
 
 .inlineDoublePlus {
@@ -455,100 +458,87 @@
   left: 50%;
   transform: translate(-50%, -50%);
   z-index: 3;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #141416 0%, #2d2d34 100%);
-  border: 2px solid #ffffff;
+  background: rgba(13, 13, 15, 0.82);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
   color: #e5c365;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: 'Cinzel', serif;
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   font-weight: 700;
-  box-shadow: 0 8px 20px rgba(13, 13, 15, 0.28);
   pointer-events: none;
 }
 
 .inlineDoubleFloatBadge {
   position: absolute;
-  top: 0.9rem;
-  left: 0.9rem;
+  top: 1rem;
+  left: 1rem;
   z-index: 4;
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.38rem 0.9rem;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #b89225 0%, #8c6b11 100%);
-  color: #ffffff;
+  padding: 0.35rem 0.85rem;
+  border-radius: 20px;
+  background: rgba(13, 13, 15, 0.82);
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  backdrop-filter: blur(8px);
+  color: #f3d77f;
   font-family: 'Cinzel', serif;
   font-size: 0.7rem;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  box-shadow: 0 8px 20px rgba(140, 107, 17, 0.35);
 }
 
-.inlineDoubleBody {
+.inlineDoublePriceRow {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.85rem;
-}
-
-.inlineDoubleEyebrow {
-  font-family: 'Cinzel', serif;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: #8c6b11;
-}
-
-.inlineDoubleTitle {
-  font-family: 'Cinzel', serif;
-  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
-  font-weight: 600;
-  color: var(--foreground);
-  line-height: 1.22;
-}
-
-.inlineDoubleDesc {
-  font-size: 0.94rem;
-  line-height: 1.6;
-  color: var(--silver-dark);
-  font-weight: 300;
-}
-
-.inlineDoubleFooter {
-  margin-top: auto;
-  padding-top: 1rem;
-  border-top: 1px solid rgba(13, 13, 15, 0.08);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  align-items: baseline;
+  gap: 0.75rem;
   flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.inlineDoubleOldPrice {
+  font-family: 'Cinzel', serif;
+  font-size: 1.05rem;
+  font-weight: 400;
+  color: var(--silver-dark);
+  text-decoration: line-through;
+}
+
+.inlineDoubleChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 1.5rem;
+}
+
+.inlineDoubleChip {
+  font-size: 0.82rem;
+  font-weight: 400;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(13, 13, 15, 0.08);
+  color: var(--foreground);
 }
 
 @media (max-width: 900px) {
   .inlineDoubleCard {
     grid-column: span 1;
-    grid-template-columns: 1fr;
-    gap: 1.2rem;
-    padding: 1.25rem;
+    padding: 1.15rem;
     border-radius: 22px;
   }
 
   .inlineDoubleVisual {
-    min-height: 195px;
-  }
-
-  .inlineDoublePhotoWrap {
-    min-height: 190px;
-    border-radius: 15px;
+    height: 215px;
+    border-radius: 16px;
+    margin-bottom: 1.15rem;
   }
 }
 

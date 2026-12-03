@@ -37,15 +37,14 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
   } = useCart();
 
   const [activeCategory, setActiveCategory] = useState<string>('all');
-  const [showAllBundles, setShowAllBundles] = useState<boolean>(false);
   const [shuffleSeed, setShuffleSeed] = useState<number>(0);
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
-  // Pick a fresh organic placement order on client mount (hydration-safe)
+  // Pick a fresh random order & placement on mount and whenever category changes (hydration-safe)
   useEffect(() => {
-    setShuffleSeed(Math.floor(Math.random() * 10000) + 1);
-  }, []);
+    setShuffleSeed(Math.floor(Math.random() * 1000000) + 1);
+  }, [activeCategory]);
 
   // Booking Form State
   const [bookingForm, setBookingForm] = useState({
@@ -116,13 +115,12 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
     [bundles, items]
   );
 
-  // Interleave aesthetic double-width spotlight bundle cards at organic spots inside the catalog grid
+  // Mix combo bundles organically into the catalog grid at random, non-sorted positions
   const catalogGridEntries = useMemo(() => {
     type GridEntry =
       | { kind: 'item'; item: CatalogItem }
       | { kind: 'bundle'; entry: (typeof activeBundlesWithItems)[number] };
 
-    const result: GridEntry[] = [];
     const eligibleBundles =
       activeCategory === 'all'
         ? activeBundlesWithItems
@@ -130,29 +128,50 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
             included.some((it) => it.categoryId === activeCategory)
           );
 
-    // Pick a varied subset using shuffleSeed (deterministic on SSR when seed === 0, randomized on client)
-    const pool = [...eligibleBundles];
-    if (shuffleSeed > 0 && pool.length > 1) {
-      let s = shuffleSeed;
-      for (let i = pool.length - 1; i > 0; i--) {
-        s = (s * 1664525 + 1013904223) % 4294967296;
-        const j = s % (i + 1);
-        [pool[i], pool[j]] = [pool[j], pool[i]];
-      }
+    // Seeded PRNG (deterministic on SSR when seed === 0, truly varied on every client visit)
+    let state = shuffleSeed || 1337;
+    const nextRand = () => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state / 4294967296;
+    };
+
+    // Shuffle bundles so different ones appear in different positions each time
+    const shuffledBundles = [...eligibleBundles];
+    for (let i = shuffledBundles.length - 1; i > 0; i--) {
+      const j = Math.floor(nextRand() * (i + 1));
+      [shuffledBundles[i], shuffledBundles[j]] = [shuffledBundles[j], shuffledBundles[i]];
     }
 
-    // Insert a double-width bundle card after ~2nd, ~6th, ~10th regular item (varied slightly by seed)
-    const offset = shuffleSeed > 0 ? shuffleSeed % 2 : 0;
-    const insertAfterIndices = new Set<number>([1 + offset, 5 + offset, 9 + offset]);
-    let bundleCursor = 0;
+    // Decide how many combos to mix in based on catalog length (about 1 combo per ~3 regular items, max 5)
+    const maxCombos = Math.min(
+      shuffledBundles.length,
+      Math.max(1, Math.min(5, Math.ceil(filteredItems.length / 3)))
+    );
+    const chosenBundles = shuffledBundles.slice(0, maxCombos);
 
-    filteredItems.forEach((item, index) => {
-      result.push({ kind: 'item', item });
-      if (insertAfterIndices.has(index) && bundleCursor < pool.length && bundleCursor < 3) {
-        result.push({ kind: 'bundle', entry: pool[bundleCursor] });
-        bundleCursor += 1;
+    const result: GridEntry[] = filteredItems.map((item) => ({ kind: 'item', item }));
+
+    if (chosenBundles.length > 0 && result.length > 0) {
+      // Pick distinct random slots spread across the whole list (some near top, some middle, some lower)
+      const totalSlots = result.length + 1;
+      const bucketSize = Math.max(1, Math.floor(totalSlots / chosenBundles.length));
+      const positions: number[] = [];
+
+      for (let b = 0; b < chosenBundles.length; b++) {
+        const minPos = b * bucketSize;
+        const maxPos = Math.min(totalSlots - 1, (b + 1) * bucketSize - 1);
+        const pos = minPos + Math.floor(nextRand() * (Math.max(0, maxPos - minPos) + 1));
+        positions.push(pos);
       }
-    });
+
+      // Insert from back to front so earlier indices don't shift
+      positions
+        .map((pos, idx) => ({ pos, bundleEntry: chosenBundles[idx] }))
+        .sort((a, b) => b.pos - a.pos)
+        .forEach(({ pos, bundleEntry }) => {
+          result.splice(pos, 0, { kind: 'bundle', entry: bundleEntry });
+        });
+    }
 
     return result;
   }, [filteredItems, activeBundlesWithItems, activeCategory, shuffleSeed]);
@@ -215,127 +234,6 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
             'Прозрачные цены на декор, фотозоны и организацию ваших главных событий'}
         </p>
       </motion.div>
-
-      {/* Combo Bundles Showcase */}
-      {activeBundlesWithItems.length > 0 && (
-        <motion.div
-          className={styles.bundlesSection}
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, delay: 0.1 }}
-        >
-          <div className={styles.bundlesHeader}>
-            <h2 className={styles.bundlesTitle}>
-              <Gift size={22} color="#9f7d1b" />
-              <span>{ui.bundlesTitle}</span>
-            </h2>
-            <span className={styles.bundlesSub}>{ui.bundlesSub}</span>
-          </div>
-
-          <div className={styles.bundlesGrid}>
-            {(showAllBundles
-              ? activeBundlesWithItems
-              : activeBundlesWithItems.slice(0, 4)
-            ).map(({ bundle, included }) => {
-              let origEur = 0;
-              let origMdl = 0;
-              let anyFrom = false;
-              for (const it of included) {
-                const parsed = parsePriceFields(it.price, it.currency, it.priceFrom);
-                if (parsed.priceFrom) anyFrom = true;
-                if (parsed.currency === 'MDL') origMdl += parsed.numericAmount;
-                else origEur += parsed.numericAmount;
-              }
-              const pct = Math.max(1, Math.min(90, Number(bundle.discountPercent) || 10));
-              const newEur = Math.round(origEur * (1 - pct / 100) * 100) / 100;
-              const newMdl = Math.round(origMdl * (1 - pct / 100));
-
-              return (
-                <div key={bundle.id} className={styles.bundleCard}>
-                  <div className={styles.bundleTopRow}>
-                    <span className={styles.bundleDiscountPill}>
-                      <Sparkles size={12} />
-                      <span>{bundle.badge || `-${pct}%`}</span>
-                    </span>
-                    <div className={styles.bundleThumbs}>
-                      {included.map((it) => (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          key={it.id}
-                          src={
-                            it.image ||
-                            '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg'
-                          }
-                          alt={getLoc(it.title)}
-                          className={styles.bundleThumbImg}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src =
-                              '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg';
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  <h3 className={styles.bundleCardTitle}>{getLoc(bundle.title)}</h3>
-                  {getLoc(bundle.description) && (
-                    <p className={styles.bundleCardDesc}>{getLoc(bundle.description)}</p>
-                  )}
-
-                  <div className={styles.bundleIncludedList}>
-                    {included.map((it) => (
-                      <span key={it.id} className={styles.bundleIncludedChip}>
-                        + {getLoc(it.title)}
-                      </span>
-                    ))}
-                  </div>
-
-                  <div className={styles.bundlePriceRow}>
-                    <div>
-                      {(origEur > 0 || origMdl > 0) && (
-                        <div className={styles.bundleOldPrice}>
-                          {formatDualCurrencyTotals(origEur, origMdl, lang, anyFrom)}
-                        </div>
-                      )}
-                      <div className={styles.bundleNewPrice}>
-                        {formatDualCurrencyTotals(newEur, newMdl, lang, anyFrom)}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      className={styles.bundleAddBtn}
-                      onClick={() => addBundle(bundle)}
-                    >
-                      <ShoppingBag size={15} />
-                      <span>{ui.addBundleBtn}</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {activeBundlesWithItems.length > 4 && (
-            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1.6rem' }}>
-              <button
-                type="button"
-                onClick={() => setShowAllBundles((prev) => !prev)}
-                className={styles.tabBtn}
-                style={{ padding: '0.75rem 1.8rem', fontWeight: 600 }}
-              >
-                {showAllBundles
-                  ? ({ ru: 'Свернуть комбо-наборы', ro: 'Restrânge pachetele', en: 'Show fewer bundles' }[lang])
-                  : ({
-                      ru: `Показать все комбо-наборы (${activeBundlesWithItems.length})`,
-                      ro: `Vezi toate pachetele combo (${activeBundlesWithItems.length})`,
-                      en: `Show all combo bundles (${activeBundlesWithItems.length})`,
-                    }[lang])}
-              </button>
-            </div>
-          )}
-        </motion.div>
-      )}
 
       {/* Category Tabs */}
       <motion.div
@@ -438,42 +336,41 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                     )}
                   </div>
 
-                  <div className={styles.inlineDoubleBody}>
-                    <span className={styles.inlineDoubleEyebrow}>{eyebrowText}</span>
-                    <h3 className={styles.inlineDoubleTitle}>{getLoc(bundle.title)}</h3>
+                  <div className={styles.cardContent}>
+                    <span className={styles.cardCategory}>{eyebrowText}</span>
+                    <h3 className={styles.cardTitle}>{getLoc(bundle.title)}</h3>
+
+                    <div className={styles.inlineDoublePriceRow}>
+                      <div className={styles.priceTag} style={{ marginBottom: 0 }}>
+                        {formatDualCurrencyTotals(newEur, newMdl, lang, anyFrom)}
+                      </div>
+                      {(origEur > 0 || origMdl > 0) && (
+                        <span className={styles.inlineDoubleOldPrice}>
+                          {formatDualCurrencyTotals(origEur, origMdl, lang, anyFrom)}
+                        </span>
+                      )}
+                    </div>
+
                     {getLoc(bundle.description) && (
-                      <p className={styles.inlineDoubleDesc}>{getLoc(bundle.description)}</p>
+                      <p className={styles.cardDesc}>{getLoc(bundle.description)}</p>
                     )}
 
-                    <div className={styles.bundleIncludedList}>
+                    <div className={styles.inlineDoubleChips}>
                       {included.map((it) => (
-                        <span key={it.id} className={styles.bundleIncludedChip}>
+                        <span key={it.id} className={styles.inlineDoubleChip}>
                           + {getLoc(it.title)}
                         </span>
                       ))}
                     </div>
 
-                    <div className={styles.inlineDoubleFooter}>
-                      <div>
-                        {(origEur > 0 || origMdl > 0) && (
-                          <div className={styles.bundleOldPrice}>
-                            {formatDualCurrencyTotals(origEur, origMdl, lang, anyFrom)}
-                          </div>
-                        )}
-                        <div className={styles.bundleNewPrice}>
-                          {formatDualCurrencyTotals(newEur, newMdl, lang, anyFrom)}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        className={styles.bundleAddBtn}
-                        onClick={() => addBundle(bundle)}
-                      >
-                        <ShoppingBag size={15} />
-                        <span>{ui.addBundleBtn}</span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className={styles.orderBtn}
+                      onClick={() => addBundle(bundle)}
+                    >
+                      <ShoppingBag size={15} />
+                      <span>{ui.addBundleBtn}</span>
+                    </button>
                   </div>
                 </motion.div>
               );
