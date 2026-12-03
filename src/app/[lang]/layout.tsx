@@ -12,6 +12,11 @@ import { getCatalog, getBundles } from "@/lib/db";
 export const metadata: Metadata = {
   title: "Luxe Event Agency | Elevate Your Brand",
   description: "Creating unforgettable premium events and powerful brand promotion.",
+  manifest: "/manifest.json",
+  icons: {
+    icon: "/icon-192.png",
+    apple: "/icon-192.png",
+  },
 };
 
 export default async function RootLayout({

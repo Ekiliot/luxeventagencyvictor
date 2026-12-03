@@ -5,6 +5,10 @@ export const metadata: Metadata = {
   title: 'Luxe Event Agency — Admin Workspace',
   description: 'Панель управления заявками, клиентами, прайс-листом, портфолио и финансами',
   manifest: '/manifest.json',
+  icons: {
+    icon: '/icon-192.png',
+    apple: '/icon-192.png',
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',

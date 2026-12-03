@@ -2,6 +2,7 @@
   "name": "Luxe Event Agency — Admin",
   "short_name": "Luxe Admin",
   "description": "Панель управления заявками, клиентами и заказами Luxe Event Agency",
+  "id": "/logadmin",
   "start_url": "/logadmin",
   "scope": "/",
   "display": "standalone",
@@ -9,14 +10,16 @@
   "theme_color": "#08090d",
   "icons": [
     {
-      "src": "/decor.png",
+      "src": "/icon-192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/events.png",
+      "src": "/icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

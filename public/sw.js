@@ -24,19 +24,51 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const tag = payload.tag || 'luxe-lead-' + Date.now();
   const options = {
     body: payload.body,
-    icon: '/decor.png',
-    badge: '/decor.png',
-    vibrate: [200, 100, 200],
-    tag: payload.tag || 'luxe-lead-' + Date.now(),
+    icon: '/icon-192.png',
+    badge: '/badge-96.png',
+    tag: tag,
     renotify: true,
+    requireInteraction: true,
+    vibrate: [250, 120, 250],
     data: {
       url: payload.url || '/logadmin',
     },
   };
 
-  event.waitUntil(self.registration.showNotification(payload.title, options));
+  const notifyAndBroadcast = async () => {
+    // 1. Broadcast to any open /logadmin window immediately (in-app alert + sound + diagnostics proof)
+    try {
+      const windowClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      for (const client of windowClients) {
+        client.postMessage({
+          type: 'LUXE_PUSH_RECEIVED',
+          payload: payload,
+          receivedAt: Date.now(),
+        });
+      }
+    } catch {
+      // ignore client broadcast errors
+    }
+
+    // 2. Show native OS / Browser notification (with Safari/WebKit minimal fallback)
+    try {
+      await self.registration.showNotification(payload.title, options);
+    } catch {
+      await self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: '/icon-192.png',
+        data: { url: payload.url || '/logadmin' },
+      });
+    }
+  };
+
+  event.waitUntil(notifyAndBroadcast());
 });
 
 self.addEventListener('notificationclick', (event) => {

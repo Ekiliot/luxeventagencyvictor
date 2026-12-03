@@ -16,20 +16,26 @@ async function checkAuth(): Promise<boolean> {
   return verifyAdminToken(token);
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   if (!(await checkAuth())) {
     return NextResponse.json({ error: 'Доступ запрещен' }, { status: 401 });
   }
 
   try {
+    const endpointParam = new URL(request.url).searchParams.get('endpoint') || '';
     const [dbCheck, vapid, subs] = await Promise.all([
       checkPushSupabaseReady(),
       getOrCreateVapidKeys(),
       getPushSubscriptions(),
     ]);
+    const deviceRegisteredInDb = endpointParam
+      ? subs.some((s) => s.endpoint === endpointParam)
+      : false;
+
     return NextResponse.json({
       publicKey: vapid.publicKey,
       subscriptionsCount: subs.length,
+      deviceRegisteredInDb,
       supabaseReady: dbCheck.ready,
       supabaseError: dbCheck.error || null,
     });

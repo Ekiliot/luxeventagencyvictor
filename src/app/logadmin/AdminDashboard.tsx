@@ -215,8 +215,11 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const [pushDevicesCount, setPushDevicesCount] = useState(0);
   const [pushSupabaseReady, setPushSupabaseReady] = useState(true);
   const [pushStatusNote, setPushStatusNote] = useState('');
+  const [swPushConfirmedAt, setSwPushConfirmedAt] = useState<string>('');
   const [pushBusy, setPushBusy] = useState(false);
   const [isIosDevice, setIsIosDevice] = useState(false);
+  const vapidPublicKeyRef = useRef<string>('');
+  const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
   const knownLeadIdsRef = useRef<Set<string> | null>(null);
 
   const t = adminDict[lang] || adminDict.ru;
@@ -298,7 +301,32 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     fetchOfficialBnmRate(false, false);
   }, [fetchOfficialBnmRate]);
 
-  // Check Web Push support & current device subscription
+  const playNotificationChime = useCallback(() => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const notes = [880, 1174.66]; // A5 -> D6 chime
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.13);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.13);
+        gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.13 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.13 + 0.38);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.13);
+        osc.stop(now + idx * 0.13 + 0.4);
+      });
+    } catch {
+      // ignore audio context restrictions
+    }
+  }, []);
+
+  // Check Web Push support, pre-cache VAPID key (for iOS user gesture), and auto-sync subscription with Supabase
   const syncPushStatus = useCallback(async () => {
     if (typeof window === 'undefined') return;
     const ua = navigator.userAgent || '';
@@ -313,23 +341,70 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       'Notification' in window;
     setPushSupported(supported);
 
+    let localSub: PushSubscription | null = null;
     if (supported) {
       setPushBlocked(Notification.permission === 'denied');
       try {
-        const reg = await navigator.serviceWorker.register('/sw.js');
-        const sub = await reg.pushManager.getSubscription();
-        setPushEnabled(Boolean(sub));
+        const reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+        reg.update().catch(() => {});
+        swRegRef.current = reg;
+        localSub = await reg.pushManager.getSubscription();
       } catch {
         // ignore
       }
     }
 
     try {
-      const res = await fetch('/api/admin/push');
+      const endpointQuery = localSub?.endpoint
+        ? `?endpoint=${encodeURIComponent(localSub.endpoint)}`
+        : '';
+      const res = await fetch(`/api/admin/push${endpointQuery}`);
       if (res.ok) {
         const data = await res.json();
+        if (data.publicKey) {
+          vapidPublicKeyRef.current = data.publicKey;
+        }
         setPushDevicesCount(Number(data.subscriptionsCount) || 0);
         setPushSupabaseReady(data.supabaseReady !== false);
+
+        if (localSub && data.publicKey) {
+          // Verify VAPID key match if browser exposes options.applicationServerKey
+          let keyMatches = true;
+          if (localSub.options?.applicationServerKey) {
+            const expected = urlBase64ToUint8Array(data.publicKey);
+            const actual = new Uint8Array(localSub.options.applicationServerKey);
+            if (expected.length !== actual.length) {
+              keyMatches = false;
+            } else {
+              for (let i = 0; i < expected.length; i++) {
+                if (expected[i] !== actual[i]) {
+                  keyMatches = false;
+                  break;
+                }
+              }
+            }
+          }
+
+          if (!keyMatches) {
+            await localSub.unsubscribe().catch(() => {});
+            setPushEnabled(false);
+          } else if (!data.deviceRegisteredInDb) {
+            // Auto-sync valid browser subscription into Supabase
+            const saveRes = await fetch('/api/admin/push', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ subscription: localSub.toJSON() }),
+            });
+            if (saveRes.ok) {
+              setPushEnabled(true);
+              setPushDevicesCount((c) => c + 1);
+            }
+          } else {
+            setPushEnabled(true);
+          }
+        } else {
+          setPushEnabled(false);
+        }
       }
     } catch {
       // ignore
@@ -340,7 +415,35 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     syncPushStatus();
   }, [syncPushStatus]);
 
+  // Listen for instant broadcast from /sw.js whenever a real Web Push arrives
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'LUXE_PUSH_RECEIVED') {
+        const p = event.data.payload || {};
+        playNotificationChime();
+        setSwPushConfirmedAt(new Date().toLocaleTimeString());
+        if (p.title) {
+          showToast(`🔔 ${p.title}: ${p.body || ''}`);
+        }
+        // Refresh leads list if an order arrived
+        fetch('/api/admin/leads')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (Array.isArray(d?.leads)) {
+              setLeads(d.leads);
+              knownLeadIdsRef.current = new Set(d.leads.map((l: Lead) => l.id));
+            }
+          })
+          .catch(() => {});
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, [playNotificationChime, showToast]);
+
   const showLocalBrowserAlert = useCallback(async (title: string, body: string) => {
+    playNotificationChime();
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     if (Notification.permission !== 'granted') return;
     try {
@@ -348,8 +451,8 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
         const reg = await navigator.serviceWorker.ready;
         await reg.showNotification(title, {
           body,
-          icon: '/decor.png',
-          badge: '/decor.png',
+          icon: '/icon-192.png',
+          badge: '/badge-96.png',
           tag: 'luxe-live-' + Date.now(),
         });
         return;
@@ -358,11 +461,11 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       // fallback to Notification constructor
     }
     try {
-      new Notification(title, { body, icon: '/decor.png' });
+      new Notification(title, { body, icon: '/icon-192.png' });
     } catch {
       // ignore
     }
-  }, []);
+  }, [playNotificationChime]);
 
   // Poll for new incoming leads every 15s while admin panel is open so orders always alert live
   useEffect(() => {
@@ -383,7 +486,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
           }
           setLeads(freshLeads);
           const first = newlyArrived[0];
-          showToast(`Новая заявка: ${first.name} (${first.phone})`);
+          showToast(`🔔 Новая заявка: ${first.name} (${first.phone})`);
           showLocalBrowserAlert(
             `Новая заявка: ${first.name}`,
             `${first.phone} — ${first.service || 'Новый заказ с сайта'}`
@@ -401,6 +504,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     setPushBusy(true);
     setPushStatusNote('');
     try {
+      // Step 1: Request permission IMMEDIATELY inside user tap gesture (critical for iOS Safari PWA!)
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') {
         setPushBlocked(permission === 'denied');
@@ -408,26 +512,31 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       }
       setPushBlocked(false);
 
-      const reg = await navigator.serviceWorker.register('/sw.js');
+      // Step 2: Use pre-registered SW & pre-cached VAPID key so pushManager.subscribe keeps user gesture on iOS!
+      const reg =
+        swRegRef.current ||
+        (await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }));
       await navigator.serviceWorker.ready;
 
-      const keyRes = await fetch('/api/admin/push');
-      const keyData = await keyRes.json();
-      if (!keyData?.publicKey) {
+      let pubKey = vapidPublicKeyRef.current;
+      if (!pubKey) {
+        const keyRes = await fetch('/api/admin/push');
+        const keyData = await keyRes.json();
+        pubKey = keyData?.publicKey || '';
+        vapidPublicKeyRef.current = pubKey;
+        setPushSupabaseReady(keyData?.supabaseReady !== false);
+      }
+      if (!pubKey) {
         throw new Error('Missing VAPID public key');
       }
-      setPushSupabaseReady(keyData.supabaseReady !== false);
 
-      // Re-subscribe cleanly so browser always uses the server's current VAPID key
-      const existing = await reg.pushManager.getSubscription();
-      if (existing) {
-        await existing.unsubscribe().catch(() => {});
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(pubKey),
+        });
       }
-
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
-      });
 
       const saveRes = await fetch('/api/admin/push', {
         method: 'POST',
@@ -6223,6 +6332,25 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                 </div>
               </div>
             </div>
+
+            {swPushConfirmedAt && (
+              <div
+                style={{
+                  padding: '0.8rem 1rem',
+                  borderRadius: '12px',
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  border: '1px solid rgba(16, 185, 129, 0.38)',
+                  color: '#a7f3d0',
+                  fontSize: '0.79rem',
+                  lineHeight: 1.5,
+                  marginBottom: '0.9rem',
+                }}
+              >
+                {lang === 'ro'
+                  ? `✓ Semnalul Push a ajuns în browser la ${swPushConfirmedAt}! Dacă fereastra de sistem Windows nu a apărut în colțul ecranului, verificați în Windows: Setări → Sistem → Notificări → activați pentru Chrome/Edge și opriți modul «Nu deranjați / Asistență pentru concentrare».`
+                  : `✓ Сигнал Web Push доставлен в ваш браузер (${swPushConfirmedAt})! Если системное всплывающее окно Windows в углу экрана не появилось — откройте Параметры Windows → Система → Уведомления, включите уведомления для вашего браузера (Chrome/Edge) и выключите режим «Не беспокоить / Фокусировка внимания».`}
+              </div>
+            )}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
               {pushSupported && !pushEnabled && !pushBlocked && (

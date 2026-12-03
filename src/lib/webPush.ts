@@ -249,7 +249,7 @@ export async function sendAdminPushNotification(payload: {
             body: payload.body,
             url: payload.url || '/logadmin',
           }),
-          { TTL: 86400 }
+          { TTL: 86400, urgency: 'high' }
         );
         sent += 1;
       } catch (err: any) {
