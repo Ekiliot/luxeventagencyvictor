@@ -807,6 +807,121 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     onLogout();
   };
 
+  // Shared financial estimator for a Lead (revenue, currency, expenses/cost, event date)
+  const computeLeadFinancials = useCallback(
+    (lead: Lead) => {
+      const dateMatch = lead.message?.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+      const haystack = `${lead.service || ''}\n${lead.message || ''}`.toLowerCase();
+
+      const matched = new Map<string, { item: CatalogItem; qty: number }>();
+      const sortedItems = [...(catalog.items || [])].sort((a, b) => {
+        const lenA = Math.max(
+          a.title?.ru?.length || 0,
+          a.title?.ro?.length || 0,
+          a.title?.en?.length || 0
+        );
+        const lenB = Math.max(
+          b.title?.ru?.length || 0,
+          b.title?.ro?.length || 0,
+          b.title?.en?.length || 0
+        );
+        return lenB - lenA;
+      });
+
+      for (const item of sortedItems) {
+        const titles = [item.title?.ru, item.title?.ro, item.title?.en]
+          .map((s) => (s || '').trim().toLowerCase())
+          .filter(Boolean);
+        const title = titles.find((tt) => haystack.includes(tt));
+        if (!title) continue;
+        const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const qtyMatch = haystack.match(new RegExp(`${escaped}\\s*[×x]\\s*(\\d+)`));
+        matched.set(item.id, { item, qty: qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1 });
+      }
+
+      const matchedBundles: BundleItem[] = [];
+      for (const b of bundles || []) {
+        const bTitles = [b.title?.ru, b.title?.ro, b.title?.en]
+          .map((s) => (s || '').trim().toLowerCase())
+          .filter(Boolean);
+        if (bTitles.some((tt) => haystack.includes(tt))) {
+          matchedBundles.push(b);
+          const hasAnyMember = b.itemIds.some((id) => matched.has(id));
+          const hasExplicitBundleCost =
+            parseFloat(String(b.cost || '').replace(/\s+/g, '').replace(',', '.')) > 0;
+          if (!hasAnyMember && !hasExplicitBundleCost) {
+            for (const itemId of b.itemIds) {
+              const catItem = (catalog.items || []).find((it) => it.id === itemId);
+              if (catItem && !matched.has(catItem.id)) {
+                matched.set(catItem.id, { item: catItem, qty: 1 });
+              }
+            }
+          }
+        }
+      }
+
+      let sums = sumAmountsInText(lead.service || '');
+      if (sums.eur === 0 && sums.mdl === 0) {
+        sums = sumAmountsInText(lead.message || '');
+      }
+      if (sums.eur === 0 && sums.mdl === 0) {
+        for (const { item, qty } of matched.values()) {
+          const p = parsePriceFields(item.price, item.currency, item.priceFrom);
+          if (p.currency === 'MDL') sums.mdl += p.numericAmount * qty;
+          else sums.eur += p.numericAmount * qty;
+        }
+      }
+
+      let budgetCurrency: Currency = 'EUR';
+      let budgetAmount = 0;
+      if (sums.mdl > 0 && sums.eur === 0) {
+        budgetCurrency = 'MDL';
+        budgetAmount = Math.round(sums.mdl);
+      } else {
+        budgetCurrency = 'EUR';
+        budgetAmount =
+          Math.round(
+            (sums.eur + convertCurrencyAmount(sums.mdl, 'MDL', 'EUR', eurToMdlRate)) * 100
+          ) / 100;
+      }
+
+      let expensesAmount = 0;
+      for (const { item, qty } of matched.values()) {
+        const costNum = parseFloat(String(item.cost || '').replace(/\s+/g, '').replace(',', '.'));
+        if (!Number.isFinite(costNum) || costNum <= 0) continue;
+        const itemCurrency = parsePriceFields(item.price, item.currency, item.priceFrom).currency;
+        expensesAmount += convertCurrencyAmount(costNum * qty, itemCurrency, budgetCurrency, eurToMdlRate);
+      }
+
+      for (const b of matchedBundles) {
+        const bCostNum = parseFloat(String(b.cost || '').replace(/\s+/g, '').replace(',', '.'));
+        if (!Number.isFinite(bCostNum) || bCostNum <= 0) continue;
+        const bItemsHaveCost = b.itemIds.some((id) => {
+          const it = (catalog.items || []).find((x) => x.id === id);
+          return it && parseFloat(String(it.cost || '').replace(/\s+/g, '').replace(',', '.')) > 0;
+        });
+        if (!bItemsHaveCost) {
+          const firstIt = (catalog.items || []).find((x) => x.id === b.itemIds[0]);
+          const bCurr: Currency = firstIt
+            ? parsePriceFields(firstIt.price, firstIt.currency, firstIt.priceFrom).currency
+            : budgetCurrency;
+          expensesAmount += convertCurrencyAmount(bCostNum, bCurr, budgetCurrency, eurToMdlRate);
+        }
+      }
+
+      expensesAmount = Math.round(expensesAmount * 100) / 100;
+
+      return {
+        eventDate: dateMatch ? dateMatch[1] : '',
+        budgetAmount,
+        budgetCurrency,
+        expensesAmount,
+        profitAmount: Math.round((budgetAmount - expensesAmount) * 100) / 100,
+      };
+    },
+    [catalog.items, bundles, eurToMdlRate]
+  );
+
   // --- DASHBOARD FINANCIAL & BUSINESS METRICS ---
   const dashboardStats = useMemo(() => {
     let revenueTotal = 0;
@@ -837,41 +952,119 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     }
     const monthMap = new Map(months.map((m) => [m.key, m]));
 
+    const addDealToTotals = (
+      rev: number,
+      exp: number,
+      currency: Currency,
+      refDateStr?: string
+    ) => {
+      const convRev = convertToReportCurrency(rev, currency);
+      const convExp = convertToReportCurrency(exp, currency);
+      const convProfit = convRev - convExp;
+
+      revenueTotal += convRev;
+      expensesTotal += convExp;
+      paidDealsCount += 1;
+
+      if (currency === 'EUR') {
+        revEur += rev;
+        profitEur += rev - exp;
+      } else {
+        revMdl += rev;
+        profitMdl += rev - exp;
+      }
+
+      if (refDateStr) {
+        const dt = new Date(refDateStr);
+        if (!isNaN(dt.getTime())) {
+          const mKey = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+          const bucket = monthMap.get(mKey);
+          if (bucket) {
+            bucket.revenue += convRev;
+            bucket.profit += convProfit;
+          }
+        }
+      }
+    };
+
+    const normPhone = (s?: string) => (s || '').replace(/\D/g, '').slice(-8);
+    const normText = (s?: string) => (s || '').trim().toLowerCase();
+
+    const findMatchingClientForLead = (lead: Lead): ClientDossier | undefined => {
+      const lp = normPhone(lead.phone);
+      const ln = normText(lead.name);
+      const ls = normText(lead.service);
+
+      const contactClients = clients.filter((c) => {
+        const cp = normPhone(c.phone);
+        const cn = normText(c.name);
+        if (lp.length >= 6 && cp.length >= 6) return lp === cp;
+        return Boolean(ln && cn === ln);
+      });
+      if (contactClients.length === 0) return undefined;
+
+      const byServiceOrNotes = contactClients.find((c) => {
+        const cs = normText(c.eventType);
+        const cNotes = normText(c.notes);
+        const lm = normText(lead.message);
+        return (ls && cs === ls) || (lm && cNotes.includes(lm));
+      });
+      if (byServiceOrNotes) return byServiceOrNotes;
+
+      const sameContactLeadsCount = leads.filter((l) => {
+        const op = normPhone(l.phone);
+        const on = normText(l.name);
+        if (lp.length >= 6 && op.length >= 6) return lp === op;
+        return Boolean(ln && on === ln);
+      }).length;
+
+      if (contactClients.length === 1 && sameContactLeadsCount === 1) {
+        return contactClients[0];
+      }
+      return undefined;
+    };
+
+    // Map clients linked to active/completed leads so converted leads use the client's saved revenue/expenses once without double-counting
+    const clientIdsPromotedByLead = new Set<string>();
+    const activeOrCompletedLeads = leads.filter(
+      (l) => l.status === 'in_progress' || l.status === 'completed'
+    );
+
+    for (const lead of activeOrCompletedLeads) {
+      const matchedClient = findMatchingClientForLead(lead);
+      if (matchedClient) {
+        if (matchedClient.status !== 'archived') {
+          clientIdsPromotedByLead.add(matchedClient.id);
+        }
+        continue;
+      }
+
+      const lFin = computeLeadFinancials(lead);
+      if (lFin.budgetAmount > 0 || lFin.expensesAmount > 0) {
+        addDealToTotals(
+          lFin.budgetAmount,
+          lFin.expensesAmount,
+          lFin.budgetCurrency,
+          lFin.eventDate || lead.createdAt
+        );
+      }
+    }
+
     for (const c of clients) {
       const fin = parseClientFinancials(c);
       const convRev = convertToReportCurrency(fin.revenue, fin.currency);
-      const convExp = convertToReportCurrency(fin.expenses, fin.currency);
-      const convProfit = convRev - convExp;
 
       if (statusTotals[c.status]) {
         statusTotals[c.status].count += 1;
         statusTotals[c.status].amount += convRev;
       }
 
-      if (c.status === 'paid' || c.status === 'completed') {
-        revenueTotal += convRev;
-        expensesTotal += convExp;
-        paidDealsCount += 1;
-        if (fin.currency === 'EUR') {
-          revEur += fin.revenue;
-          profitEur += fin.profit;
-        } else {
-          revMdl += fin.revenue;
-          profitMdl += fin.profit;
-        }
-
-        const refDateStr = c.eventDate || c.createdAt;
-        if (refDateStr) {
-          const dt = new Date(refDateStr);
-          if (!isNaN(dt.getTime())) {
-            const mKey = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
-            const bucket = monthMap.get(mKey);
-            if (bucket) {
-              bucket.revenue += convRev;
-              bucket.profit += convProfit;
-            }
-          }
-        }
+      if (
+        c.status === 'paid' ||
+        c.status === 'completed' ||
+        (c.status !== 'archived' && clientIdsPromotedByLead.has(c.id))
+      ) {
+        addDealToTotals(fin.revenue, fin.expenses, fin.currency, c.eventDate || c.createdAt);
       } else if (c.status === 'contract' || c.status === 'in_discussion') {
         pipelineTotal += convRev;
       }
@@ -923,7 +1116,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       itemsWithFrom,
       upcomingEvents,
     };
-  }, [clients, leads, catalog.items, convertToReportCurrency, dateLocale]);
+  }, [clients, leads, catalog.items, convertToReportCurrency, dateLocale, computeLeadFinancials]);
 
   // --- LEADS ACTIONS ---
   const handleStatusChange = async (leadId: string, newStatus: LeadStatus) => {
@@ -956,119 +1149,14 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   };
 
   const handleConvertLeadToClient = (lead: Lead) => {
-    // Try extracting date if present in booking message (YYYY-MM-DD)
-    const dateMatch = lead.message?.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
-    const haystack = `${lead.service || ''}\n${lead.message || ''}`.toLowerCase();
-
-    // 1. Match catalog positions mentioned in the lead (longest titles first, with quantities for cart orders)
-    const matched = new Map<string, { item: CatalogItem; qty: number }>();
-    const sortedItems = [...(catalog.items || [])].sort((a, b) => {
-      const lenA = Math.max(
-        a.title?.ru?.length || 0,
-        a.title?.ro?.length || 0,
-        a.title?.en?.length || 0
-      );
-      const lenB = Math.max(
-        b.title?.ru?.length || 0,
-        b.title?.ro?.length || 0,
-        b.title?.en?.length || 0
-      );
-      return lenB - lenA;
-    });
-
-    for (const item of sortedItems) {
-      const titles = [item.title?.ru, item.title?.ro, item.title?.en]
-        .map((s) => (s || '').trim().toLowerCase())
-        .filter(Boolean);
-      const title = titles.find((tt) => haystack.includes(tt));
-      if (!title) continue;
-      const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const qtyMatch = haystack.match(new RegExp(`${escaped}\\s*[×x]\\s*(\\d+)`));
-      matched.set(item.id, { item, qty: qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1 });
-    }
-
-    // 1b. Match bundles mentioned in the lead (e.g. direct bundle booking or cart combo)
-    const matchedBundles: BundleItem[] = [];
-    for (const b of bundles || []) {
-      const bTitles = [b.title?.ru, b.title?.ro, b.title?.en]
-        .map((s) => (s || '').trim().toLowerCase())
-        .filter(Boolean);
-      if (bTitles.some((tt) => haystack.includes(tt))) {
-        matchedBundles.push(b);
-        // If items inside this bundle weren't listed individually (direct bundle booking), expand them
-        const hasAnyMember = b.itemIds.some((id) => matched.has(id));
-        const hasExplicitBundleCost =
-          parseFloat(String(b.cost || '').replace(/\s+/g, '').replace(',', '.')) > 0;
-        if (!hasAnyMember && !hasExplicitBundleCost) {
-          for (const itemId of b.itemIds) {
-            const catItem = (catalog.items || []).find((it) => it.id === itemId);
-            if (catItem && !matched.has(catItem.id)) {
-              matched.set(catItem.id, { item: catItem, qty: 1 });
-            }
-          }
-        }
-      }
-    }
-
-    // 2. Budget: totals written in the lead service line, else sum of matched catalog prices / bundles
-    let sums = sumAmountsInText(lead.service || '');
-    if (sums.eur === 0 && sums.mdl === 0) {
-      sums = sumAmountsInText(lead.message || '');
-    }
-    if (sums.eur === 0 && sums.mdl === 0) {
-      for (const { item, qty } of matched.values()) {
-        const p = parsePriceFields(item.price, item.currency, item.priceFrom);
-        if (p.currency === 'MDL') sums.mdl += p.numericAmount * qty;
-        else sums.eur += p.numericAmount * qty;
-      }
-    }
-    let budgetCurrency: Currency = 'EUR';
-    let budgetAmount = 0;
-    if (sums.mdl > 0 && sums.eur === 0) {
-      budgetCurrency = 'MDL';
-      budgetAmount = Math.round(sums.mdl);
-    } else {
-      budgetCurrency = 'EUR';
-      budgetAmount =
-        Math.round(
-          (sums.eur + convertCurrencyAmount(sums.mdl, 'MDL', 'EUR', eurToMdlRate)) * 100
-        ) / 100;
-    }
-
-    // 3. Expenses: cost price (себестоимость) of matched boxes + any explicit bundle cost
-    let expensesAmount = 0;
-    for (const { item, qty } of matched.values()) {
-      const costNum = parseFloat(String(item.cost || '').replace(/\s+/g, '').replace(',', '.'));
-      if (!Number.isFinite(costNum) || costNum <= 0) continue;
-      const itemCurrency = parsePriceFields(item.price, item.currency, item.priceFrom).currency;
-      expensesAmount += convertCurrencyAmount(costNum * qty, itemCurrency, budgetCurrency, eurToMdlRate);
-    }
-
-    // Apply explicit bundle cost if bundle wasn't itemized by individual item costs
-    for (const b of matchedBundles) {
-      const bCostNum = parseFloat(String(b.cost || '').replace(/\s+/g, '').replace(',', '.'));
-      if (!Number.isFinite(bCostNum) || bCostNum <= 0) continue;
-      const bItemsHaveCost = b.itemIds.some((id) => {
-        const it = (catalog.items || []).find((x) => x.id === id);
-        return it && parseFloat(String(it.cost || '').replace(/\s+/g, '').replace(',', '.')) > 0;
-      });
-      if (!bItemsHaveCost) {
-        const firstIt = (catalog.items || []).find((x) => x.id === b.itemIds[0]);
-        const bCurr: Currency = firstIt
-          ? parsePriceFields(firstIt.price, firstIt.currency, firstIt.priceFrom).currency
-          : budgetCurrency;
-        expensesAmount += convertCurrencyAmount(bCostNum, bCurr, budgetCurrency, eurToMdlRate);
-      }
-    }
-
-    expensesAmount = Math.round(expensesAmount * 100) / 100;
+    const { eventDate, budgetAmount, budgetCurrency, expensesAmount } = computeLeadFinancials(lead);
 
     setConvertingLeadId(lead.id);
     setEditingClient({
       name: lead.name,
       phone: lead.phone,
       email: lead.email || '',
-      eventDate: dateMatch ? dateMatch[1] : '',
+      eventDate,
       eventType: lead.service || t.clients.defaultEventType,
       budgetAmount,
       budgetCurrency,
