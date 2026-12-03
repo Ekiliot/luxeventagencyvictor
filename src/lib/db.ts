@@ -379,7 +379,7 @@ export async function getCatalog(): Promise<CatalogData> {
         };
       });
 
-      return { categories, items };
+      return { categories, items: await applyItemCosts(items) };
     }
   } catch {
     // Supabase not ready, fallback to local
@@ -398,6 +398,7 @@ export async function getCatalog(): Promise<CatalogData> {
         priceFrom: parsed.priceFrom
       };
     });
+    parsedCatalog.items = await applyItemCosts(parsedCatalog.items);
     return parsedCatalog;
   } catch {
     await fs.writeFile(CATALOG_FILE, JSON.stringify(DEFAULT_CATALOG, null, 2), 'utf-8');
@@ -470,6 +471,46 @@ export async function deleteCatalogCategory(id: string): Promise<boolean> {
   return true;
 }
 
+// --- ITEM COST PRICES (себестоимость) — stored in app_settings, no SQL migration required ---
+async function readItemCosts(): Promise<Record<string, string>> {
+  try {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', 'item_costs')
+      .maybeSingle();
+    if (!error && data?.value && typeof data.value === 'object') {
+      return data.value as Record<string, string>;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+async function applyItemCosts(items: CatalogItem[]): Promise<CatalogItem[]> {
+  const costs = await readItemCosts();
+  return items.map((i) =>
+    costs[i.id] !== undefined && costs[i.id] !== '' ? { ...i, cost: costs[i.id] } : i
+  );
+}
+
+async function setItemCost(id: string, cost: string): Promise<void> {
+  const costs = await readItemCosts();
+  const clean = String(cost ?? '').trim();
+  if (clean) costs[id] = clean;
+  else delete costs[id];
+  try {
+    await supabase.from('app_settings').upsert({
+      key: 'item_costs',
+      value: costs,
+      updated_at: new Date().toISOString(),
+    });
+  } catch {
+    // ignore
+  }
+}
+
 export async function addCatalogItem(item: Omit<CatalogItem, 'id'>): Promise<CatalogItem> {
   const newId = `item_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const parsed = parsePriceFields(item.price, item.currency, item.priceFrom);
@@ -535,6 +576,7 @@ export async function addCatalogItem(item: Omit<CatalogItem, 'id'>): Promise<Cat
     catalog.items.push(newItem);
   }
   await saveCatalog(catalog);
+  if (item.cost !== undefined) await setItemCost(newId, item.cost);
   return newItem;
 }
 
@@ -604,6 +646,7 @@ export async function updateCatalogItem(id: string, updates: Partial<CatalogItem
     ...(normalizedPriceFrom !== undefined ? { priceFrom: normalizedPriceFrom } : {})
   };
   await saveCatalog(catalog);
+  if (updates.cost !== undefined) await setItemCost(id, updates.cost);
   return catalog.items[index];
 }
 

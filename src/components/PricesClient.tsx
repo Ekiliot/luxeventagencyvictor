@@ -15,6 +15,7 @@ import {
 import { CatalogData, CatalogItem } from '@/lib/types';
 import {
   formatPrice,
+  localizeBundleBadge,
   parsePriceFields,
 } from '@/lib/formatPrice';
 import { useCart, formatDualCurrencyTotals } from './CartContext';
@@ -328,7 +329,7 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                   >
                     <span className={styles.inlineDoubleFloatBadge}>
                       <Sparkles size={12} />
-                      <span>{bundle.badge || `-${pct}%`}</span>
+                      <span>{localizeBundleBadge(bundle.badge, pct, lang)}</span>
                     </span>
 
                     {included.slice(0, 3).map((it) => (

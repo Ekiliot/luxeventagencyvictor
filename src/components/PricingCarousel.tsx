@@ -17,6 +17,7 @@ import {
 import { CatalogData, CatalogItem } from '@/lib/types';
 import {
   formatPrice,
+  localizeBundleBadge,
   parsePriceFields,
 } from '@/lib/formatPrice';
 import { useCart, formatDualCurrencyTotals } from './CartContext';
@@ -236,7 +237,7 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                     }}
                   >
                     <Sparkles size={11} />
-                    {bundle.badge || `-${pct}%`}
+                    {localizeBundleBadge(bundle.badge, pct, lang)}
                   </span>
                 </div>
 

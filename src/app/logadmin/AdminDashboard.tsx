@@ -76,6 +76,8 @@ import {
   formatSecondaryEquivalent,
   parsePriceFields,
   parseClientFinancials,
+  localizeBundleBadge,
+  sumAmountsInText,
 } from '@/lib/formatPrice';
 import styles from './admin.module.css';
 
@@ -947,9 +949,55 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   };
 
   const handleConvertLeadToClient = (lead: Lead) => {
-    const parsedServicePrice = parsePriceFields(lead.service || '');
     // Try extracting date if present in booking message (YYYY-MM-DD)
     const dateMatch = lead.message?.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+    const haystack = `${lead.service || ''}\n${lead.message || ''}`.toLowerCase();
+
+    // 1. Match catalog positions mentioned in the lead (with quantities for cart orders)
+    const matched: Array<{ item: CatalogItem; qty: number }> = [];
+    for (const item of catalog.items || []) {
+      const titles = [item.title?.ru, item.title?.ro, item.title?.en]
+        .map((s) => (s || '').trim().toLowerCase())
+        .filter(Boolean);
+      const title = titles.find((tt) => haystack.includes(tt));
+      if (!title) continue;
+      const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const qtyMatch = haystack.match(new RegExp(`${escaped}\\s*[×x]\\s*(\\d+)`));
+      matched.push({ item, qty: qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1 });
+    }
+
+    // 2. Budget: totals written in the lead service line, else sum of matched catalog prices
+    let sums = sumAmountsInText(lead.service || '');
+    if (sums.eur === 0 && sums.mdl === 0) {
+      for (const { item, qty } of matched) {
+        const p = parsePriceFields(item.price, item.currency, item.priceFrom);
+        if (p.currency === 'MDL') sums.mdl += p.numericAmount * qty;
+        else sums.eur += p.numericAmount * qty;
+      }
+    }
+    let budgetCurrency: Currency = 'EUR';
+    let budgetAmount = 0;
+    if (sums.mdl > 0 && sums.eur === 0) {
+      budgetCurrency = 'MDL';
+      budgetAmount = Math.round(sums.mdl);
+    } else {
+      budgetCurrency = 'EUR';
+      budgetAmount =
+        Math.round(
+          (sums.eur + convertCurrencyAmount(sums.mdl, 'MDL', 'EUR', eurToMdlRate)) * 100
+        ) / 100;
+    }
+
+    // 3. Expenses: cost price (себестоимость) from the price list × quantity, in budget currency
+    let expensesAmount = 0;
+    for (const { item, qty } of matched) {
+      const costNum = parseFloat(String(item.cost || '').replace(/\s+/g, '').replace(',', '.'));
+      if (!Number.isFinite(costNum) || costNum <= 0) continue;
+      const itemCurrency = parsePriceFields(item.price, item.currency, item.priceFrom).currency;
+      expensesAmount += convertCurrencyAmount(costNum * qty, itemCurrency, budgetCurrency, eurToMdlRate);
+    }
+    expensesAmount = Math.round(expensesAmount * 100) / 100;
+
     setConvertingLeadId(lead.id);
     setEditingClient({
       name: lead.name,
@@ -957,9 +1005,9 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       email: lead.email || '',
       eventDate: dateMatch ? dateMatch[1] : '',
       eventType: lead.service || t.clients.defaultEventType,
-      budgetAmount: parsedServicePrice.numericAmount || 0,
-      budgetCurrency: parsedServicePrice.currency || 'EUR',
-      expensesAmount: 0,
+      budgetAmount,
+      budgetCurrency,
+      expensesAmount,
       status: 'in_discussion',
       notes: [lead.notes, lead.message].filter(Boolean).join('\n'),
       preferences: '',
@@ -5065,7 +5113,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                                 }}
                               >
                                 <Gift size={13} />
-                                {b.badge || `-${pct}%`}
+                                {localizeBundleBadge(b.badge, pct, lang)}
                               </span>
                             </div>
 
@@ -5539,6 +5587,23 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                     }
                   />
                 </div>
+              </div>
+
+              {/* Cost price (себестоимость) — auto-fills expenses when a lead is converted to a client */}
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>
+                  {lang === 'ro'
+                    ? 'Cost de producție (opțional, în aceeași valută)'
+                    : 'Себестоимость (необязательно, в той же валюте)'}
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className={styles.formInput}
+                  placeholder="120"
+                  value={editingItem.cost || ''}
+                  onChange={(e) => setEditingItem({ ...editingItem, cost: e.target.value })}
+                />
               </div>
 
               {/* Price + Currency */}

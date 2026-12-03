@@ -34,6 +34,7 @@ export interface CatalogItem {
   price: string;
   currency?: Currency;
   priceFrom?: boolean;
+  cost?: string; // Себестоимость (в той же валюте, что и цена) — используется при переносе заявки в клиенты
   image: string;
   badge?: string;
   features: LocalizedString[];

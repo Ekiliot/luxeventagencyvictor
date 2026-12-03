@@ -123,6 +123,50 @@ export function formatPrice(
 }
 
 /**
+ * Localizes bundle discount badges that were typed in Russian in the admin panel
+ * (e.g. "-15% КОМБО" → "-15% COMBO" for RO/EN).
+ */
+export function localizeBundleBadge(
+  badge: string | undefined,
+  pct: number,
+  lang: PriceLang = 'ru'
+): string {
+  const raw = (badge || '').trim();
+  if (!raw) return `-${pct}%`;
+  if (lang === 'ru') return raw;
+  const dict: Record<string, { ro: string; en: string }> = {
+    КОМБО: { ro: 'COMBO', en: 'COMBO' },
+    ДУЭТ: { ro: 'DUO', en: 'DUO' },
+    ТРИО: { ro: 'TRIO', en: 'TRIO' },
+    СКИДКА: { ro: 'REDUCERE', en: 'DISCOUNT' },
+    ВЫГОДА: { ro: 'AVANTAJ', en: 'DEAL' },
+    ПАКЕТ: { ro: 'PACHET', en: 'BUNDLE' },
+    НАБОР: { ro: 'SET', en: 'SET' },
+  };
+  return raw.replace(/[А-Яа-яЁё]+/g, (word) => {
+    const hit = dict[word.toUpperCase()];
+    return hit ? hit[lang] : word;
+  });
+}
+
+/**
+ * Sums all "<amount> €/лей/lei/MDL" occurrences in free text into EUR and MDL totals.
+ */
+export function sumAmountsInText(text: string): { eur: number; mdl: number } {
+  let eur = 0;
+  let mdl = 0;
+  const re = /(\d[\d\s]*(?:[.,]\d+)?)\s*(€|eur|лей|леев|lei|mdl)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text || '')) !== null) {
+    const num = parseFloat(m[1].replace(/\s+/g, '').replace(',', '.'));
+    if (!Number.isFinite(num)) continue;
+    if (m[2] === '€' || m[2].toLowerCase() === 'eur') eur += num;
+    else mdl += num;
+  }
+  return { eur, mdl };
+}
+
+/**
  * Formats a monetary total (for dashboard KPIs, revenue, profit, budgets).
  */
 export function formatMoney(
