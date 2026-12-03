@@ -238,31 +238,49 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
       {/* Category Tabs */}
       <motion.div
         className={styles.tabsContainer}
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.8, delay: 0.15 }}
+        transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1], delay: 0.1 }}
       >
         <button
-          onClick={() => setActiveCategory('all')}
+          type="button"
+          onClick={(e) => {
+            setActiveCategory('all');
+            e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+          }}
           className={`${styles.tabBtn} ${activeCategory === 'all' ? styles.activeTab : ''}`}
         >
-          {dict.allCategories || 'Все категории'}
+          <span>{dict.allCategories || 'Все категории'}</span>
+          <span style={{ opacity: 0.6, fontSize: '0.74rem' }}>{items.length}</span>
         </button>
-        {categories.map((cat) => (
-          <button
-            key={cat.id}
-            onClick={() => setActiveCategory(cat.id)}
-            className={`${styles.tabBtn} ${activeCategory === cat.id ? styles.activeTab : ''}`}
-          >
-            {getLoc(cat.name)}
-          </button>
-        ))}
+        {categories.map((cat) => {
+          const catCount = items.filter((i) => i.categoryId === cat.id).length;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={(e) => {
+                setActiveCategory(cat.id);
+                e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+              }}
+              className={`${styles.tabBtn} ${activeCategory === cat.id ? styles.activeTab : ''}`}
+            >
+              <span>{getLoc(cat.name)}</span>
+              <span style={{ opacity: 0.6, fontSize: '0.74rem' }}>{catCount}</span>
+            </button>
+          );
+        })}
       </motion.div>
 
-      {/* Grid of Minimal Luxury Price Cards + Aesthetic Inline Double-Width Value Offers */}
-      <motion.div className={styles.grid} layout transition={{ duration: 0.4 }}>
-        <AnimatePresence>
-          {catalogGridEntries.map((gridEntry, idx) => {
+      {/* Grid of Minimal Luxury Price Cards + Native 2-Cell Combo Offers */}
+      <motion.div
+        key={activeCategory}
+        className={styles.grid}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+      >
+        {catalogGridEntries.map((gridEntry, idx) => {
             if (gridEntry.kind === 'bundle') {
               const { bundle, included } = gridEntry.entry;
               let origEur = 0;
@@ -293,11 +311,14 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
               return (
                 <motion.div
                   key={`inline_${bundle.id}_${idx}`}
-                  layout
-                  initial={{ opacity: 0, y: 30 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  transition={{ duration: 0.5, delay: Math.min(idx * 0.03, 0.25) }}
+                  initial={{ opacity: 0, y: 22, scale: 0.985 }}
+                  whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                  viewport={{ once: true, amount: 0.06 }}
+                  transition={{
+                    duration: 0.65,
+                    delay: Math.min((idx % 3) * 0.06, 0.18),
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
                   className={styles.inlineDoubleCard}
                 >
                   <div
@@ -436,11 +457,14 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
             return (
               <motion.div
                 key={item.id}
-                layout
-                initial={{ opacity: 0, y: 30 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.98 }}
-                transition={{ duration: 0.5, delay: Math.min(idx * 0.03, 0.25) }}
+                initial={{ opacity: 0, y: 22, scale: 0.985 }}
+                whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                viewport={{ once: true, amount: 0.06 }}
+                transition={{
+                  duration: 0.65,
+                  delay: Math.min((idx % 3) * 0.06, 0.18),
+                  ease: [0.22, 1, 0.36, 1],
+                }}
                 className={styles.card}
               >
                 <div className={styles.imageWrapper}>
@@ -522,7 +546,6 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
               </motion.div>
             );
           })}
-        </AnimatePresence>
       </motion.div>
 
       {/* Booking Modal */}

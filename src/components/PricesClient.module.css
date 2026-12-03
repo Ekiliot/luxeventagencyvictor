@@ -842,15 +842,25 @@
   }
 
   .tabsContainer {
+    position: sticky;
+    top: 4.55rem;
+    z-index: 35;
     flex-wrap: nowrap;
     justify-content: flex-start;
     overflow-x: auto;
+    scroll-snap-type: x proximity;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     -ms-overflow-style: none;
-    padding-bottom: 0.4rem;
-    margin-bottom: 2rem;
-    gap: 0.5rem;
+    padding: 0.45rem;
+    margin: 0 -0.25rem 1.85rem;
+    gap: 0.45rem;
+    border-radius: 999px;
+    background: rgba(226, 226, 234, 0.82);
+    backdrop-filter: blur(18px) saturate(150%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    border: 1px solid rgba(255, 255, 255, 0.72);
+    box-shadow: 0 10px 28px rgba(13, 13, 15, 0.08);
   }
 
   .tabsContainer::-webkit-scrollbar {
@@ -860,8 +870,13 @@
   .tabBtn {
     flex-shrink: 0;
     white-space: nowrap;
-    padding: 0.55rem 1.1rem;
-    font-size: 0.8rem;
+    min-height: 40px;
+    padding: 0.55rem 1.15rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    scroll-snap-align: center;
+    touch-action: manipulation;
+    gap: 0.4rem;
   }
 
   .grid {

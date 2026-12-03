@@ -38,10 +38,15 @@ export function Navigation({ lang, dict }: { lang: string, dict: any }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { totalCount, openCart } = useCart();
 
+  const getLangHref = (newLang: string) => {
+    const cleanPath = (pathname || '/').replace(/^\/(en|ro|ru)(?=\/|$)/, '');
+    return `/${newLang}${cleanPath}`;
+  };
+
   const switchLanguage = (newLang: string) => {
-    const pathWithoutLang = pathname.replace(`/${lang}`, '');
     setMobileMenuOpen(false);
-    router.push(`/${newLang}${pathWithoutLang}`);
+    if (newLang === lang) return;
+    window.location.assign(getLangHref(newLang));
   };
 
   useEffect(() => {
@@ -103,13 +108,17 @@ export function Navigation({ lang, dict }: { lang: string, dict: any }) {
                 
                 <div className={styles.langSwitcher}>
                   {['en', 'ro', 'ru'].map((l) => (
-                    <button 
+                    <a
                       key={l}
-                      onClick={() => switchLanguage(l)}
+                      href={getLangHref(l)}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        switchLanguage(l);
+                      }}
                       className={`${styles.langBtn} ${lang === l ? styles.active : ''}`}
                     >
                       {l}
-                    </button>
+                    </a>
                   ))}
                 </div>
 
@@ -131,14 +140,17 @@ export function Navigation({ lang, dict }: { lang: string, dict: any }) {
             <div className={styles.mobileControls}>
               <div className={styles.mobileLangSwitcher}>
                 {['en', 'ro', 'ru'].map((l) => (
-                  <button
+                  <a
                     key={l}
-                    type="button"
-                    onClick={() => switchLanguage(l)}
+                    href={getLangHref(l)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      switchLanguage(l);
+                    }}
                     className={`${styles.mobileLangBtn} ${lang === l ? styles.mobileLangActive : ''}`}
                   >
                     {l}
-                  </button>
+                  </a>
                 ))}
               </div>
               <button
