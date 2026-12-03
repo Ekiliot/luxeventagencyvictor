@@ -14,6 +14,9 @@ export const metadata: Metadata = {
     statusBarStyle: 'black-translucent',
     title: 'Luxe Admin',
   },
+  other: {
+    'apple-mobile-web-app-capable': 'yes',
+  },
 };
 
 export const viewport: Viewport = {

@@ -1368,15 +1368,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.75rem;
   margin-bottom: 1.4rem;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   padding-bottom: 0.9rem;
 }
 
 .modalTitle {
-  font-size: 1.18rem;
+  font-size: 1.12rem;
   font-weight: 700;
   color: #ffffff;
+  min-width: 0;
+  line-height: 1.3;
 }
 
 .modalCloseBtn {
@@ -1385,6 +1388,7 @@
   border-radius: 9px;
   color: #8e9bb0;
   padding: 0.35rem;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1917,8 +1921,8 @@
 
   .modalWindow {
     border-radius: 22px 22px 0 0;
-    max-height: 92vh;
-    padding: 1.5rem 1.15rem 2rem;
+    max-height: 88dvh;
+    padding: 1.35rem 1.1rem calc(1.85rem + env(safe-area-inset-bottom));
   }
 
   .formInput {

@@ -255,6 +255,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const [swPushConfirmedAt, setSwPushConfirmedAt] = useState<string>('');
   const [pushBusy, setPushBusy] = useState(false);
   const [isIosDevice, setIsIosDevice] = useState(false);
+  const [isStandalonePwa, setIsStandalonePwa] = useState(false);
   const vapidPublicKeyRef = useRef<string>('');
   const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
   const knownLeadIdsRef = useRef<Set<string> | null>(null);
@@ -371,6 +372,10 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       /iPad|iPhone|iPod/.test(ua) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     setIsIosDevice(ios);
+    const standalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (navigator as unknown as { standalone?: boolean }).standalone === true;
+    setIsStandalonePwa(standalone);
 
     const supported =
       'serviceWorker' in navigator &&
@@ -7495,7 +7500,33 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
             </p>
 
             {(isIosDevice || !pushSupported) && (
-              <div className={styles.iosPushHint}>{t.push.iosHint}</div>
+              <div className={styles.iosPushHint}>
+                {isIosDevice && !isStandalonePwa && !pushSupported ? (
+                  lang === 'ro' ? (
+                    <>
+                      📱 <strong>Site-ul este deschis ca filă de browser</strong> (se vede bara cu adresa jos). Pe iPhone notificările funcționează doar dacă:
+                      <br />
+                      1. Deschideți pagina în <strong>Safari</strong> (nu în Chrome/Telegram).
+                      <br />
+                      2. Apăsați <strong>Partajare → Adăugare la ecranul principal</strong> și activați neapărat comutatorul <strong>«Deschide ca aplicație web»</strong>.
+                      <br />
+                      3. Ștergeți iconița veche dacă era salvată fără acel comutator și deschideți din <strong>noua iconiță</strong>.
+                    </>
+                  ) : (
+                    <>
+                      📱 <strong>Сейчас страница открыта как обычная вкладка</strong> (внизу видна строка сайта). На iPhone уведомления работают только если:
+                      <br />
+                      1. Открыть <code>/logadmin</code> именно в <strong>Safari</strong> (не Chrome / Telegram / Instagram).
+                      <br />
+                      2. Нажать <strong>«Поделиться» → «На экран Домой»</strong> и обязательно проверить, чтобы был <strong>включён</strong> тумблер <strong>«Открывать как веб-приложение»</strong>.
+                      <br />
+                      3. Если старую иконку добавили без этого тумблера — удалите её и добавьте заново, затем запустите с <strong>новой иконки</strong> на рабочем столе (адресная строка внизу пропадёт).
+                    </>
+                  )
+                ) : (
+                  t.push.iosHint
+                )}
+              </div>
             )}
 
             {(!pushSupabaseReady || pushStatusNote) && (
@@ -7544,6 +7575,60 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
               </div>
             </div>
 
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginBottom: '1rem' }}>
+              {pushSupported && !pushEnabled && !pushBlocked && (
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={handleEnablePush}
+                  className={styles.primaryBtn}
+                  style={{ width: '100%', justifyContent: 'center' }}
+                >
+                  {pushBusy ? <Loader2 size={16} className={styles.spinIcon} /> : <BellRing size={16} />}
+                  <span>{t.push.enableBtn}</span>
+                </button>
+              )}
+
+              {pushEnabled && (
+                <>
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={handleTestPush}
+                    className={styles.primaryBtn}
+                    style={{ width: '100%', justifyContent: 'center' }}
+                  >
+                    {pushBusy ? <Loader2 size={16} className={styles.spinIcon} /> : <Send size={15} />}
+                    <span>{t.push.testBtn}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={handleDisablePush}
+                    className={styles.logoutBtn}
+                    style={{ width: '100%', justifyContent: 'center' }}
+                  >
+                    <BellOff size={15} />
+                    <span>{t.push.disableBtn}</span>
+                  </button>
+                </>
+              )}
+
+              {!pushSupported && (
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={() => syncPushStatus()}
+                  className={styles.logoutBtn}
+                  style={{ width: '100%', justifyContent: 'center' }}
+                >
+                  <RefreshCw size={15} />
+                  <span>{lang === 'ro' ? 'Verifică din nou suportul Push' : 'Проверить статус заново'}</span>
+                </button>
+              )}
+            </div>
+
             {swPushConfirmedAt && (
               <div
                 style={{
@@ -7566,7 +7651,7 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
             {pushDevices.length > 0 && (
               <div
                 style={{
-                  marginBottom: '1rem',
+                  marginBottom: '0.25rem',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '0.45rem',
@@ -7639,47 +7724,6 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                 })}
               </div>
             )}
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-              {pushSupported && !pushEnabled && !pushBlocked && (
-                <button
-                  type="button"
-                  disabled={pushBusy}
-                  onClick={handleEnablePush}
-                  className={styles.primaryBtn}
-                  style={{ width: '100%', justifyContent: 'center' }}
-                >
-                  {pushBusy ? <Loader2 size={16} className={styles.spinIcon} /> : <BellRing size={16} />}
-                  <span>{t.push.enableBtn}</span>
-                </button>
-              )}
-
-              {pushEnabled && (
-                <>
-                  <button
-                    type="button"
-                    disabled={pushBusy}
-                    onClick={handleTestPush}
-                    className={styles.primaryBtn}
-                    style={{ width: '100%', justifyContent: 'center' }}
-                  >
-                    {pushBusy ? <Loader2 size={16} className={styles.spinIcon} /> : <Send size={15} />}
-                    <span>{t.push.testBtn}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={pushBusy}
-                    onClick={handleDisablePush}
-                    className={styles.logoutBtn}
-                    style={{ width: '100%', justifyContent: 'center' }}
-                  >
-                    <BellOff size={15} />
-                    <span>{t.push.disableBtn}</span>
-                  </button>
-                </>
-              )}
-            </div>
           </div>
         </div>
       )}
