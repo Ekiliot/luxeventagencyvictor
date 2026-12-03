@@ -1064,7 +1064,27 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
         c.status === 'completed' ||
         (c.status !== 'archived' && clientIdsPromotedByLead.has(c.id))
       ) {
-        addDealToTotals(fin.revenue, fin.expenses, fin.currency, c.eventDate || c.createdAt);
+        let resolvedExpenses = fin.expenses;
+        if (resolvedExpenses <= 0) {
+          const est = computeLeadFinancials({
+            id: c.id,
+            name: c.name,
+            phone: c.phone,
+            service: c.eventType || '',
+            message: [c.notes, c.preferences].filter(Boolean).join('\n'),
+            status: 'in_progress',
+            createdAt: c.createdAt,
+          });
+          if (est.expensesAmount > 0) {
+            resolvedExpenses = convertCurrencyAmount(
+              est.expensesAmount,
+              est.budgetCurrency,
+              fin.currency,
+              eurToMdlRate
+            );
+          }
+        }
+        addDealToTotals(fin.revenue, resolvedExpenses, fin.currency, c.eventDate || c.createdAt);
       } else if (c.status === 'contract' || c.status === 'in_discussion') {
         pipelineTotal += convRev;
       }
@@ -3071,7 +3091,29 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                       {formatMoney(dashboardStats.expensesTotal, reportCurrency, lang)}
                     </div>
                     <div className={styles.metricLabel}>{t.dashboard.expenses}</div>
-                    <div className={styles.metricSub}>{t.dashboard.paidCompletedHint}</div>
+                    <div className={styles.metricSub}>
+                      {dashboardStats.paidDealsCount > 0 && dashboardStats.expensesTotal === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('catalog')}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            padding: 0,
+                            color: '#f59e0b',
+                            fontSize: 'inherit',
+                            textDecoration: 'underline',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {lang === 'ro'
+                            ? 'Setați costul în Catalog →'
+                            : 'Укажите себестоимость в Прайс-листе →'}
+                        </button>
+                      ) : (
+                        t.dashboard.paidCompletedHint
+                      )}
+                    </div>
                   </div>
                 </div>
 
