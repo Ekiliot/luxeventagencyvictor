@@ -1,6 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
-import webpush from 'web-push';
+import { generateVAPIDKeys, setVapidDetails, sendNotification } from 'web-push';
 import { supabase } from './supabase';
 import { PushSubscriptionRecord } from './types';
 
@@ -70,7 +70,7 @@ export async function getOrCreateVapidKeys(): Promise<VapidKeys> {
   }
 
   // 3. Generate new VAPID keys and persist everywhere
-  const generated = webpush.generateVAPIDKeys();
+  const generated = generateVAPIDKeys();
   cachedVapid = generated;
 
   try {
@@ -176,7 +176,7 @@ export async function sendAdminPushNotification(payload: {
   if (subs.length === 0) return { sent: 0, failed: 0 };
 
   const vapid = await getOrCreateVapidKeys();
-  webpush.setVapidDetails(
+  setVapidDetails(
     'mailto:Luxeeventagency@gmail.com',
     vapid.publicKey,
     vapid.privateKey
@@ -188,7 +188,7 @@ export async function sendAdminPushNotification(payload: {
   await Promise.all(
     subs.map(async (s) => {
       try {
-        await webpush.sendNotification(
+        await sendNotification(
           {
             endpoint: s.endpoint,
             keys: s.keys,
