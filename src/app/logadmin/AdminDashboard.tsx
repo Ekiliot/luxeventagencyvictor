@@ -198,6 +198,27 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const [bundleModalOpen, setBundleModalOpen] = useState(false);
   const [editingBundle, setEditingBundle] = useState<Partial<BundleItem> | null>(null);
 
+  // Multi-select & bulk edit state (Catalog, Bundles, Leads)
+  const [selectedCatalogIds, setSelectedCatalogIds] = useState<string[]>([]);
+  const [selectedBundleIds, setSelectedBundleIds] = useState<string[]>([]);
+  const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkBundleDiscount, setBulkBundleDiscount] = useState<string>('15');
+  const [bulkEditCatalogOpen, setBulkEditCatalogOpen] = useState(false);
+  const [bulkCatalogForm, setBulkCatalogForm] = useState<{
+    categoryId: string;
+    currency: '' | Currency;
+    priceFrom: '' | 'true' | 'false';
+    priceMode: 'none' | 'percent' | 'fixed';
+    priceValue: string;
+  }>({
+    categoryId: '',
+    currency: '',
+    priceFrom: '',
+    priceMode: 'none',
+    priceValue: '',
+  });
+
   const [portfolioModalOpen, setPortfolioModalOpen] = useState(false);
   const [editingPortfolio, setEditingPortfolio] = useState<Partial<PortfolioItem> | null>(null);
   const [portDragActive, setPortDragActive] = useState(false);
@@ -2020,6 +2041,270 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     });
   };
 
+  // --- MULTI-SELECT & BULK ACTIONS ---
+  const toggleIdInList = (
+    setter: React.Dispatch<React.SetStateAction<string[]>>,
+    id: string
+  ) => {
+    setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleBulkCatalogVisibility = async (active: boolean) => {
+    if (selectedCatalogIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      await Promise.all(
+        selectedCatalogIds.map((id) =>
+          fetch('/api/admin/catalog', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'item', id, updates: { active } }),
+          })
+        )
+      );
+      setCatalog((prev) => ({
+        ...prev,
+        items: prev.items.map((it) =>
+          selectedCatalogIds.includes(it.id) ? { ...it, active } : it
+        ),
+      }));
+      setSelectedCatalogIds([]);
+      showToast(t.toasts.visibilityUpdated);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkCatalogDelete = () => {
+    if (selectedCatalogIds.length === 0) return;
+    const count = selectedCatalogIds.length;
+    askConfirm(
+      lang === 'ro'
+        ? `Ștergeți definitiv ${count} poziții selectate din catalog?`
+        : `Безвозвратно удалить выбранные позиции (${count} шт.) из прайс-листа?`,
+      async () => {
+        setBulkBusy(true);
+        const idsToRemove = [...selectedCatalogIds];
+        try {
+          await Promise.all(
+            idsToRemove.map((id) =>
+              fetch(`/api/admin/catalog?type=item&id=${id}`, { method: 'DELETE' })
+            )
+          );
+          setCatalog((prev) => ({
+            ...prev,
+            items: prev.items.filter((i) => !idsToRemove.includes(i.id)),
+          }));
+          setSelectedCatalogIds([]);
+          showToast(t.toasts.itemDeleted);
+        } finally {
+          setBulkBusy(false);
+        }
+      }
+    );
+  };
+
+  const handleBulkCatalogEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedCatalogIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const updatesMap = new Map<string, Partial<CatalogItem>>();
+      for (const id of selectedCatalogIds) {
+        const item = catalog.items.find((i) => i.id === id);
+        if (!item) continue;
+        const upd: Partial<CatalogItem> = {};
+        if (bulkCatalogForm.categoryId) upd.categoryId = bulkCatalogForm.categoryId;
+        if (bulkCatalogForm.currency) upd.currency = bulkCatalogForm.currency;
+        if (bulkCatalogForm.priceFrom === 'true') upd.priceFrom = true;
+        if (bulkCatalogForm.priceFrom === 'false') upd.priceFrom = false;
+
+        if (bulkCatalogForm.priceMode === 'fixed' && bulkCatalogForm.priceValue.trim()) {
+          upd.price = bulkCatalogForm.priceValue.trim();
+        } else if (bulkCatalogForm.priceMode === 'percent' && bulkCatalogForm.priceValue.trim()) {
+          const pct = parseFloat(bulkCatalogForm.priceValue);
+          if (Number.isFinite(pct)) {
+            const parsed = parsePriceFields(item.price, item.currency, item.priceFrom);
+            if (parsed.numericAmount > 0) {
+              const adjusted = Math.max(1, Math.round(parsed.numericAmount * (1 + pct / 100)));
+              upd.price = String(adjusted);
+            }
+          }
+        }
+        if (Object.keys(upd).length > 0) {
+          updatesMap.set(id, upd);
+        }
+      }
+
+      await Promise.all(
+        Array.from(updatesMap.entries()).map(([id, updates]) =>
+          fetch('/api/admin/catalog', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'item', id, updates }),
+          })
+        )
+      );
+
+      setCatalog((prev) => ({
+        ...prev,
+        items: prev.items.map((it) => {
+          const upd = updatesMap.get(it.id);
+          return upd ? { ...it, ...upd } : it;
+        }),
+      }));
+      setBulkEditCatalogOpen(false);
+      setSelectedCatalogIds([]);
+      setBulkCatalogForm({
+        categoryId: '',
+        currency: '',
+        priceFrom: '',
+        priceMode: 'none',
+        priceValue: '',
+      });
+      showToast(t.toasts.itemSaved);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkBundlesVisibility = async (active: boolean) => {
+    if (selectedBundleIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      await Promise.all(
+        selectedBundleIds.map((id) =>
+          fetch('/api/admin/bundles', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, updates: { active } }),
+          })
+        )
+      );
+      setBundles((prev) =>
+        prev.map((b) => (selectedBundleIds.includes(b.id) ? { ...b, active } : b))
+      );
+      setSelectedBundleIds([]);
+      showToast(t.toasts.visibilityUpdated);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkBundlesDiscount = async () => {
+    const pct = Math.max(1, Math.min(90, Number(bulkBundleDiscount) || 0));
+    if (selectedBundleIds.length === 0 || pct <= 0) return;
+    setBulkBusy(true);
+    try {
+      await Promise.all(
+        selectedBundleIds.map((id) => {
+          const existing = bundles.find((b) => b.id === id);
+          const nextBadge = existing?.badge
+            ? existing.badge.replace(/-\d+%/, `-${pct}%`)
+            : `-${pct}%`;
+          return fetch('/api/admin/bundles', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id,
+              updates: { discountPercent: pct, badge: nextBadge },
+            }),
+          });
+        })
+      );
+      setBundles((prev) =>
+        prev.map((b) =>
+          selectedBundleIds.includes(b.id)
+            ? {
+                ...b,
+                discountPercent: pct,
+                badge: b.badge ? b.badge.replace(/-\d+%/, `-${pct}%`) : `-${pct}%`,
+              }
+            : b
+        )
+      );
+      setSelectedBundleIds([]);
+      showToast(t.bundles.savedToast);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkBundlesDelete = () => {
+    if (selectedBundleIds.length === 0) return;
+    const count = selectedBundleIds.length;
+    askConfirm(
+      lang === 'ro'
+        ? `Ștergeți definitiv ${count} pachete combo selectate?`
+        : `Удалить выбранные комбо-бандлы (${count} шт.)?`,
+      async () => {
+        setBulkBusy(true);
+        const idsToRemove = [...selectedBundleIds];
+        try {
+          await Promise.all(
+            idsToRemove.map((id) =>
+              fetch(`/api/admin/bundles?id=${id}`, { method: 'DELETE' })
+            )
+          );
+          setBundles((prev) => prev.filter((b) => !idsToRemove.includes(b.id)));
+          setSelectedBundleIds([]);
+          showToast(t.bundles.deletedToast);
+        } finally {
+          setBulkBusy(false);
+        }
+      }
+    );
+  };
+
+  const handleBulkLeadsStatus = async (status: LeadStatus) => {
+    if (selectedLeadIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      await Promise.all(
+        selectedLeadIds.map((id) =>
+          fetch('/api/admin/leads', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, status }),
+          })
+        )
+      );
+      setLeads((prev) =>
+        prev.map((l) => (selectedLeadIds.includes(l.id) ? { ...l, status } : l))
+      );
+      setSelectedLeadIds([]);
+      showToast(t.toasts.statusUpdated);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkLeadsDelete = () => {
+    if (selectedLeadIds.length === 0) return;
+    const count = selectedLeadIds.length;
+    askConfirm(
+      lang === 'ro'
+        ? `Ștergeți definitiv ${count} cereri selectate?`
+        : `Безвозвратно удалить выбранные заявки (${count} шт.)?`,
+      async () => {
+        setBulkBusy(true);
+        const idsToRemove = [...selectedLeadIds];
+        try {
+          await Promise.all(
+            idsToRemove.map((id) =>
+              fetch(`/api/admin/leads?id=${id}`, { method: 'DELETE' })
+            )
+          );
+          setLeads((prev) => prev.filter((l) => !idsToRemove.includes(l.id)));
+          setSelectedLeadIds([]);
+          showToast(t.toasts.leadDeleted);
+        } finally {
+          setBulkBusy(false);
+        }
+      }
+    );
+  };
+
   const createTestLead = async () => {
     const testNames = ['Анастасия Руссу', 'Mihail Cebanu', 'Victoria Moraru', 'Alexander Popov'];
     const testServices =
@@ -2875,6 +3160,84 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                 </div>
               </div>
 
+              {/* Bulk Select & Actions Bar for Leads */}
+              {filteredLeads.length > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.75rem' }}>
+                  <button
+                    type="button"
+                    className={styles.actionBtn}
+                    onClick={() => {
+                      if (selectedLeadIds.length === filteredLeads.length) {
+                        setSelectedLeadIds([]);
+                      } else {
+                        setSelectedLeadIds(filteredLeads.map((l) => l.id));
+                      }
+                    }}
+                  >
+                    <Check size={14} />
+                    <span>
+                      {selectedLeadIds.length === filteredLeads.length
+                        ? lang === 'ro'
+                          ? 'Deselectează tot'
+                          : 'Снять выбор'
+                        : lang === 'ro'
+                          ? 'Selectează toate'
+                          : 'Выбрать все'}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {selectedLeadIds.length > 0 && (
+                <div className={styles.bulkActionBar}>
+                  <span className={styles.bulkCountBadge}>
+                    <CheckCircle2 size={16} />
+                    <span>
+                      {lang === 'ro' ? 'Selectate:' : 'Выбрано:'} {selectedLeadIds.length}
+                    </span>
+                  </span>
+                  <div className={styles.bulkControls}>
+                    <select
+                      className={styles.statusSelect}
+                      defaultValue=""
+                      disabled={bulkBusy}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          handleBulkLeadsStatus(e.target.value as LeadStatus);
+                          e.target.value = '';
+                        }
+                      }}
+                    >
+                      <option value="">
+                        {lang === 'ro' ? 'Schimbă statut...' : 'Сменить статус...'}
+                      </option>
+                      <option value="new">{t.leads.statuses.new}</option>
+                      <option value="in_progress">{t.leads.statuses.in_progress}</option>
+                      <option value="completed">{t.leads.statuses.completed}</option>
+                      <option value="cancelled">{t.leads.statuses.cancelled}</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={handleBulkLeadsDelete}
+                      className={styles.logoutBtn}
+                    >
+                      <Trash2 size={14} />
+                      <span>
+                        {t.leads.deleteBtn} ({selectedLeadIds.length})
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLeadIds([])}
+                      className={styles.actionBtn}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Leads List */}
               {filteredLeads.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '3.5rem 1rem', color: '#64748b' }}>
@@ -2922,10 +3285,23 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                         ? leadNotesDraft[lead.id]
                         : lead.notes || '';
 
+                    const isLeadSelected = selectedLeadIds.includes(lead.id);
+
                     return (
-                      <div key={lead.id} className={styles.leadCard}>
+                      <div
+                        key={lead.id}
+                        className={`${styles.leadCard} ${isLeadSelected ? styles.selectedCard : ''}`}
+                      >
                         <div className={styles.leadCardTop}>
                           <div className={styles.clientName}>
+                            <button
+                              type="button"
+                              onClick={() => toggleIdInList(setSelectedLeadIds, lead.id)}
+                              className={`${styles.selectCheckBtn} ${isLeadSelected ? styles.selectCheckBtnChecked : ''}`}
+                              aria-label="Select lead"
+                            >
+                              <Check size={14} />
+                            </button>
                             <span>{lead.name}</span>
                             <span
                               className={styles.statusBadge}
@@ -3480,6 +3856,93 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                 </div>
               </div>
 
+              {/* Bulk Select & Actions Bar for Catalog */}
+              {filteredCatalogItems.length > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.75rem' }}>
+                  <button
+                    type="button"
+                    className={styles.actionBtn}
+                    onClick={() => {
+                      if (selectedCatalogIds.length === filteredCatalogItems.length) {
+                        setSelectedCatalogIds([]);
+                      } else {
+                        setSelectedCatalogIds(filteredCatalogItems.map((i) => i.id));
+                      }
+                    }}
+                  >
+                    <Check size={14} />
+                    <span>
+                      {selectedCatalogIds.length === filteredCatalogItems.length
+                        ? lang === 'ro'
+                          ? 'Deselectează tot'
+                          : 'Снять выбор'
+                        : lang === 'ro'
+                          ? 'Selectează toate'
+                          : 'Выбрать все'}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {selectedCatalogIds.length > 0 && (
+                <div className={styles.bulkActionBar}>
+                  <span className={styles.bulkCountBadge}>
+                    <CheckCircle2 size={16} />
+                    <span>
+                      {lang === 'ro' ? 'Selectate:' : 'Выбрано:'} {selectedCatalogIds.length}
+                    </span>
+                  </span>
+                  <div className={styles.bulkControls}>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => setBulkEditCatalogOpen(true)}
+                      className={styles.primaryBtn}
+                      style={{ padding: '0.45rem 0.85rem', fontSize: '0.78rem' }}
+                    >
+                      <Edit3 size={14} />
+                      <span>{lang === 'ro' ? 'Editează în masă' : 'Изменить выбранные'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkCatalogVisibility(true)}
+                      className={styles.actionBtn}
+                    >
+                      <Eye size={14} />
+                      <span>{lang === 'ro' ? 'Afișează' : 'Показать'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkCatalogVisibility(false)}
+                      className={styles.actionBtn}
+                    >
+                      <EyeOff size={14} />
+                      <span>{lang === 'ro' ? 'Ascunde' : 'Скрыть'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={handleBulkCatalogDelete}
+                      className={styles.logoutBtn}
+                    >
+                      <Trash2 size={14} />
+                      <span>
+                        {t.catalog.deleteBtn} ({selectedCatalogIds.length})
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCatalogIds([])}
+                      className={styles.actionBtn}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Catalog Items Grid */}
               {filteredCatalogItems.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '3.5rem 1rem', color: '#64748b' }}>
@@ -3495,11 +3958,12 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                     const descStr = getLoc(item.description);
                     const parsed = parsePriceFields(item.price, item.currency, item.priceFrom);
                     const isHidden = item.active === false;
+                    const isSelected = selectedCatalogIds.includes(item.id);
 
                     return (
                       <div
                         key={item.id}
-                        className={`${styles.catalogCard} ${isHidden ? styles.catalogCardHidden : ''}`}
+                        className={`${styles.catalogCard} ${isHidden ? styles.catalogCardHidden : ''} ${isSelected ? styles.selectedCard : ''}`}
                       >
                         <div className={styles.catalogThumb}>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -3515,23 +3979,39 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                                 '/photozones/1f4ebfa4-34af-4cbd-8059-3186ce818cb0.jpg';
                             }}
                           />
-                          {item.badge && (
-                            <span
-                              style={{
-                                position: 'absolute',
-                                top: 10,
-                                left: 10,
-                                padding: '3px 8px',
-                                background: 'rgba(9,11,16,0.85)',
-                                color: '#ffffff',
-                                borderRadius: '6px',
-                                fontSize: '0.7rem',
-                                fontWeight: 600,
-                              }}
+                          <div
+                            style={{
+                              position: 'absolute',
+                              top: 10,
+                              left: 10,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleIdInList(setSelectedCatalogIds, item.id)}
+                              className={`${styles.selectCheckBtn} ${isSelected ? styles.selectCheckBtnChecked : ''}`}
+                              aria-label="Select item"
                             >
-                              {item.badge}
-                            </span>
-                          )}
+                              <Check size={14} />
+                            </button>
+                            {item.badge && (
+                              <span
+                                style={{
+                                  padding: '3px 8px',
+                                  background: 'rgba(9,11,16,0.85)',
+                                  color: '#ffffff',
+                                  borderRadius: '6px',
+                                  fontSize: '0.7rem',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {item.badge}
+                              </span>
+                            )}
+                          </div>
                           <div
                             style={{
                               position: 'absolute',
@@ -4218,11 +4698,107 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                   <h2 className={styles.pageTitle}>{t.bundles.title}</h2>
                   <p className={styles.pageSubtitle}>{t.bundles.desc}</p>
                 </div>
-                <button onClick={openAddBundleModal} className={styles.primaryBtn}>
-                  <Plus size={16} />
-                  <span>{t.bundles.addBtn}</span>
-                </button>
+                <div className={styles.headerActions}>
+                  {bundles.length > 0 && (
+                    <button
+                      type="button"
+                      className={styles.actionBtn}
+                      onClick={() => {
+                        if (selectedBundleIds.length === bundles.length) {
+                          setSelectedBundleIds([]);
+                        } else {
+                          setSelectedBundleIds(bundles.map((b) => b.id));
+                        }
+                      }}
+                    >
+                      <Check size={14} />
+                      <span>
+                        {selectedBundleIds.length === bundles.length
+                          ? lang === 'ro'
+                            ? 'Deselectează tot'
+                            : 'Снять выбор'
+                          : lang === 'ro'
+                            ? 'Selectează toate'
+                            : 'Выбрать все'}
+                      </span>
+                    </button>
+                  )}
+                  <button onClick={openAddBundleModal} className={styles.primaryBtn}>
+                    <Plus size={16} />
+                    <span>{t.bundles.addBtn}</span>
+                  </button>
+                </div>
               </div>
+
+              {selectedBundleIds.length > 0 && (
+                <div className={styles.bulkActionBar}>
+                  <span className={styles.bulkCountBadge}>
+                    <CheckCircle2 size={16} />
+                    <span>
+                      {lang === 'ro' ? 'Selectate:' : 'Выбрано:'} {selectedBundleIds.length}
+                    </span>
+                  </span>
+                  <div className={styles.bulkControls}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <input
+                        type="number"
+                        min="1"
+                        max="90"
+                        value={bulkBundleDiscount}
+                        onChange={(e) => setBulkBundleDiscount(e.target.value)}
+                        className={styles.rateInput}
+                        style={{ width: '58px' }}
+                      />
+                      <button
+                        type="button"
+                        disabled={bulkBusy}
+                        onClick={handleBulkBundlesDiscount}
+                        className={styles.primaryBtn}
+                        style={{ padding: '0.42rem 0.75rem', fontSize: '0.76rem' }}
+                      >
+                        <Percent size={13} />
+                        <span>{lang === 'ro' ? 'Aplică %' : 'Скидка %'}</span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkBundlesVisibility(true)}
+                      className={styles.actionBtn}
+                    >
+                      <Eye size={14} />
+                      <span>{lang === 'ro' ? 'Afișează' : 'Показать'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkBundlesVisibility(false)}
+                      className={styles.actionBtn}
+                    >
+                      <EyeOff size={14} />
+                      <span>{lang === 'ro' ? 'Ascunde' : 'Скрыть'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={handleBulkBundlesDelete}
+                      className={styles.logoutBtn}
+                    >
+                      <Trash2 size={14} />
+                      <span>
+                        {t.catalog.deleteBtn} ({selectedBundleIds.length})
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBundleIds([])}
+                      className={styles.actionBtn}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {bundles.length === 0 ? (
                 <div className={styles.emptyBox}>
@@ -4269,10 +4845,12 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                     const secondaryUnit = isPureMdl ? '€' : t.dashboard.mdlUnit;
                     const hasMissingItems = included.length < 2;
 
+                    const isBundleSelected = selectedBundleIds.includes(b.id);
+
                     return (
                       <div
                         key={b.id}
-                        className={styles.catalogCard}
+                        className={`${styles.catalogCard} ${isBundleSelected ? styles.selectedCard : ''}`}
                         style={{ opacity: b.active === false ? 0.55 : 1 }}
                       >
                         <div className={styles.catalogBody} style={{ paddingTop: '1.25rem' }}>
@@ -4285,23 +4863,33 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                               marginBottom: '0.65rem',
                             }}
                           >
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.35rem',
-                                padding: '0.28rem 0.7rem',
-                                borderRadius: '999px',
-                                background: 'rgba(212, 175, 55, 0.18)',
-                                border: '1px solid rgba(212, 175, 55, 0.45)',
-                                color: '#e5c365',
-                                fontSize: '0.74rem',
-                                fontWeight: 700,
-                              }}
-                            >
-                              <Gift size={13} />
-                              {b.badge || `-${pct}%`}
-                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                              <button
+                                type="button"
+                                onClick={() => toggleIdInList(setSelectedBundleIds, b.id)}
+                                className={`${styles.selectCheckBtn} ${isBundleSelected ? styles.selectCheckBtnChecked : ''}`}
+                                aria-label="Select bundle"
+                              >
+                                <Check size={14} />
+                              </button>
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.35rem',
+                                  padding: '0.28rem 0.7rem',
+                                  borderRadius: '999px',
+                                  background: 'rgba(212, 175, 55, 0.18)',
+                                  border: '1px solid rgba(212, 175, 55, 0.45)',
+                                  color: '#e5c365',
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                <Gift size={13} />
+                                {b.badge || `-${pct}%`}
+                              </span>
+                            </div>
 
                             <button
                               type="button"
@@ -6543,6 +7131,169 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                 </>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: BULK EDIT CATALOG ITEMS */}
+      {bulkEditCatalogOpen && selectedCatalogIds.length > 0 && (
+        <div className={styles.modalOverlay} onClick={() => setBulkEditCatalogOpen(false)}>
+          <div
+            className={styles.modalWindow}
+            style={{ maxWidth: '520px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <h3 className={styles.modalTitle}>
+                {lang === 'ro'
+                  ? `Editare în masă (${selectedCatalogIds.length} poziții)`
+                  : `Массовое редактирование (${selectedCatalogIds.length} поз.)`}
+              </h3>
+              <button
+                onClick={() => setBulkEditCatalogOpen(false)}
+                className={styles.modalCloseBtn}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <p style={{ color: '#94a3b8', fontSize: '0.84rem', marginBottom: '1.1rem' }}>
+              {lang === 'ro'
+                ? 'Completați doar câmpurile pe care doriți să le modificați pentru toate pozițiile selectate.'
+                : 'Заполните только те поля, которые нужно изменить сразу для всех выбранных товаров.'}
+            </p>
+
+            <form onSubmit={handleBulkCatalogEditSubmit}>
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>{t.catalog.categoryLabel}</label>
+                <select
+                  className={styles.formInput}
+                  value={bulkCatalogForm.categoryId}
+                  onChange={(e) =>
+                    setBulkCatalogForm({ ...bulkCatalogForm, categoryId: e.target.value })
+                  }
+                >
+                  <option value="">
+                    {lang === 'ro' ? '— Nu modifica —' : '— Не менять —'}
+                  </option>
+                  {catalog.categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {getLoc(cat.name)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.catalog.currencyLabel}</label>
+                  <select
+                    className={styles.formInput}
+                    value={bulkCatalogForm.currency}
+                    onChange={(e) =>
+                      setBulkCatalogForm({
+                        ...bulkCatalogForm,
+                        currency: e.target.value as '' | Currency,
+                      })
+                    }
+                  >
+                    <option value="">
+                      {lang === 'ro' ? '— Nu modifica —' : '— Не менять —'}
+                    </option>
+                    <option value="MDL">MDL ({t.dashboard.mdlUnit})</option>
+                    <option value="EUR">EUR (€)</option>
+                  </select>
+                </div>
+
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>{t.catalog.priceFromLabel}</label>
+                  <select
+                    className={styles.formInput}
+                    value={bulkCatalogForm.priceFrom}
+                    onChange={(e) =>
+                      setBulkCatalogForm({
+                        ...bulkCatalogForm,
+                        priceFrom: e.target.value as '' | 'true' | 'false',
+                      })
+                    }
+                  >
+                    <option value="">
+                      {lang === 'ro' ? '— Nu modifica —' : '— Не менять —'}
+                    </option>
+                    <option value="true">{lang === 'ro' ? 'Da («de la»)' : 'Да («от»)'}</option>
+                    <option value="false">
+                      {lang === 'ro' ? 'Nu (preț fix)' : 'Нет (точная цена)'}
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    {lang === 'ro' ? 'Modificare preț' : 'Изменение цены'}
+                  </label>
+                  <select
+                    className={styles.formInput}
+                    value={bulkCatalogForm.priceMode}
+                    onChange={(e) =>
+                      setBulkCatalogForm({
+                        ...bulkCatalogForm,
+                        priceMode: e.target.value as 'none' | 'percent' | 'fixed',
+                      })
+                    }
+                  >
+                    <option value="none">
+                      {lang === 'ro' ? '— Nu modifica —' : '— Не менять —'}
+                    </option>
+                    <option value="percent">
+                      {lang === 'ro' ? 'Ajustare cu % (+10 / -10)' : 'Изменить на % (+10 / -10)'}
+                    </option>
+                    <option value="fixed">
+                      {lang === 'ro' ? 'Setează preț fix' : 'Задать одну цену'}
+                    </option>
+                  </select>
+                </div>
+
+                {bulkCatalogForm.priceMode !== 'none' && (
+                  <div className={styles.formField}>
+                    <label className={styles.formLabel}>
+                      {bulkCatalogForm.priceMode === 'percent'
+                        ? lang === 'ro'
+                          ? 'Procent (ex. 10 sau -15)'
+                          : 'Процент (напр. 10 или -15)'
+                        : lang === 'ro'
+                          ? 'Preț nou'
+                          : 'Новая цена'}
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      className={styles.formInput}
+                      placeholder={bulkCatalogForm.priceMode === 'percent' ? '-10' : '350'}
+                      value={bulkCatalogForm.priceValue}
+                      onChange={(e) =>
+                        setBulkCatalogForm({ ...bulkCatalogForm, priceValue: e.target.value })
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.1rem' }}>
+                <button type="submit" disabled={bulkBusy} className={styles.primaryBtn}>
+                  {bulkBusy && <Loader2 size={15} className={styles.spinIcon} />}
+                  <span>{lang === 'ro' ? 'Aplică modificările' : 'Применить ко всем'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkEditCatalogOpen(false)}
+                  className={styles.actionBtn}
+                >
+                  {t.catalog.cancelBtn}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

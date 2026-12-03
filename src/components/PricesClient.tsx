@@ -363,14 +363,63 @@ export function PricesClient({ catalog, lang, dict }: PricesClientProps) {
                       ))}
                     </div>
 
-                    <button
-                      type="button"
-                      className={styles.orderBtn}
-                      onClick={() => addBundle(bundle)}
-                    >
-                      <ShoppingBag size={15} />
-                      <span>{ui.addBundleBtn}</span>
-                    </button>
+                    {(() => {
+                      const bundleInCart = included.every((it) => isInCart(it.id));
+                      const bundlePriceLabel = formatDualCurrencyTotals(
+                        newEur,
+                        newMdl,
+                        lang,
+                        anyFrom
+                      );
+                      const syntheticBundleItem: CatalogItem = {
+                        id: bundle.id,
+                        categoryId: 'bundle',
+                        title: bundle.title,
+                        description: bundle.description,
+                        price: bundlePriceLabel,
+                        currency: newMdl > 0 && newEur === 0 ? 'MDL' : 'EUR',
+                        priceFrom: anyFrom,
+                        image: included[0]?.image || '',
+                        features: [],
+                        order: bundle.order,
+                        active: true,
+                      };
+                      return (
+                        <div className={styles.ticketAction}>
+                          <div className={styles.ticketBody}>
+                            <button
+                              type="button"
+                              onClick={() => openBooking(syntheticBundleItem)}
+                              className={styles.ticketMain}
+                            >
+                              <span>{dict.orderBtn || 'Оставить заявку'}</span>
+                              <ArrowRight size={16} />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => (bundleInCart ? openCart() : addBundle(bundle))}
+                              className={`${styles.ticketStub} ${bundleInCart ? styles.ticketStubAdded : ''}`}
+                              aria-label={bundleInCart ? stub.inLabel : `${stub.label} ${stub.word}`}
+                            >
+                              <span className={styles.ticketStubLabel}>
+                                {bundleInCart ? stub.inLabel : stub.label}
+                              </span>
+                              <span className={styles.ticketStubWord}>
+                                {bundleInCart ? (
+                                  <Check size={14} />
+                                ) : (
+                                  <>
+                                    <ShoppingBag size={14} />
+                                    <span>{stub.word}</span>
+                                  </>
+                                )}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </motion.div>
               );

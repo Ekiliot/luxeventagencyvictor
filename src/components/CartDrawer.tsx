@@ -353,8 +353,16 @@ export function CartDrawer() {
                       </div>
                     )}
 
-                    {/* Smart Bundle Upsells: at most 1 Double (2 items) + 1 Triple (3+ items) */}
+                    {/* Smart Bundle Upsells:
+                        - If NO bundle applied yet: at most 1 Double + 1 Triple
+                        - If a Triple (3+ items) is already applied: show NO other bundles
+                        - If a Double (2 items) is applied: ONLY suggest at most 1 Triple that contains BOTH items of that applied Double */}
                     {(() => {
+                      const hasAppliedTriple = appliedBundles.some(
+                        (ab) => ab.bundle.itemIds.length >= 3
+                      );
+                      if (hasAppliedTriple) return null;
+
                       const pickBest = (list: typeof suggestedBundles) =>
                         [...list].sort((a, b) => {
                           if (a.missingItems.length !== b.missingItems.length) {
@@ -363,37 +371,70 @@ export function CartDrawer() {
                           return b.potentialDiscountPercent - a.potentialDiscountPercent;
                         })[0];
 
-                      const bestDouble = pickBest(
-                        suggestedBundles.filter((s) => s.bundle.itemIds.length === 2)
-                      );
-                      const bestTriple = pickBest(
-                        suggestedBundles.filter((s) => s.bundle.itemIds.length >= 3)
+                      const appliedDoubles = appliedBundles.filter(
+                        (ab) => ab.bundle.itemIds.length === 2
                       );
 
-                      const curated = [
-                        bestDouble
-                          ? {
-                              ...bestDouble,
-                              kindLabel: {
-                                ru: 'Двойное предложение',
-                                ro: 'Ofertă Duo',
-                                en: 'Double Offer',
-                              }[lang],
-                            }
-                          : null,
-                        bestTriple
-                          ? {
-                              ...bestTriple,
-                              kindLabel: {
-                                ru: 'Тройное предложение',
-                                ro: 'Ofertă Trio',
-                                en: 'Triple Offer',
-                              }[lang],
-                            }
-                          : null,
-                      ].filter(Boolean) as Array<
+                      let curated: Array<
                         (typeof suggestedBundles)[number] & { kindLabel: string }
-                      >;
+                      > = [];
+
+                      if (appliedDoubles.length > 0) {
+                        // Only suggest a Triple bundle that includes BOTH items of an applied Double
+                        const matchingTriples = suggestedBundles.filter(
+                          (s) =>
+                            s.bundle.itemIds.length >= 3 &&
+                            appliedDoubles.some((ad) =>
+                              ad.bundle.itemIds.every((id) => s.bundle.itemIds.includes(id))
+                            )
+                        );
+                        const bestTripleUpgrade = pickBest(matchingTriples);
+                        if (bestTripleUpgrade) {
+                          curated = [
+                            {
+                              ...bestTripleUpgrade,
+                              kindLabel: {
+                                ru: 'Улучшить до Трио',
+                                ro: 'Upgrade la Trio',
+                                en: 'Upgrade to Trio',
+                              }[lang],
+                            },
+                          ];
+                        }
+                      } else {
+                        const bestDouble = pickBest(
+                          suggestedBundles.filter((s) => s.bundle.itemIds.length === 2)
+                        );
+                        const bestTriple = pickBest(
+                          suggestedBundles.filter((s) => s.bundle.itemIds.length >= 3)
+                        );
+                        curated = [
+                          bestDouble
+                            ? {
+                                ...bestDouble,
+                                kindLabel: {
+                                  ru: 'Двойное предложение',
+                                  ro: 'Ofertă Duo',
+                                  en: 'Double Offer',
+                                }[lang],
+                              }
+                            : null,
+                          bestTriple
+                            ? {
+                                ...bestTriple,
+                                kindLabel: {
+                                  ru: 'Тройное предложение',
+                                  ro: 'Ofertă Trio',
+                                  en: 'Triple Offer',
+                                }[lang],
+                              }
+                            : null,
+                        ].filter(Boolean) as Array<
+                          (typeof suggestedBundles)[number] & { kindLabel: string }
+                        >;
+                      }
+
+                      if (curated.length === 0) return null;
 
                       return curated.map(({ bundle, missingItems, kindLabel }) => (
                         <div key={bundle.id} className={styles.upsellBox}>

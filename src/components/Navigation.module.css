@@ -26,9 +26,8 @@
   position: absolute;
   z-index: 0;
   inset: 0;
-  backdrop-filter: blur(10px); /* Increased blur slightly for better readability */
-  -webkit-backdrop-filter: blur(10px);
-  filter: url(#glass-distortion);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
   overflow: hidden;
 }
 
@@ -36,8 +35,7 @@
   z-index: 1;
   position: absolute;
   inset: 0;
-  /* Slightly more transparent so it fits the dark mode of the site */
-  background: rgba(255, 255, 255, 0.15); 
+  background: rgba(235, 235, 242, 0.56);
 }
 
 .liquidGlassShine {

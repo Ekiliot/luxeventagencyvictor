@@ -265,14 +265,63 @@ export function PricingCarousel({ catalog, lang, dict }: PricingCarouselProps) {
                     {included.map((it) => getLoc(it.title)).join(' + ')}
                   </p>
 
-                  <button
-                    type="button"
-                    onClick={() => addBundle(bundle)}
-                    className={styles.bookBtn}
-                  >
-                    <ShoppingBag size={14} />
-                    <span>{addComboText}</span>
-                  </button>
+                  {(() => {
+                    const bundleInCart = included.every((it) => isInCart(it.id));
+                    const bundlePriceLabel = formatDualCurrencyTotals(
+                      newEur,
+                      newMdl,
+                      lang,
+                      anyFrom
+                    );
+                    const syntheticBundleItem: CatalogItem = {
+                      id: bundle.id,
+                      categoryId: 'bundle',
+                      title: bundle.title,
+                      description: bundle.description,
+                      price: bundlePriceLabel,
+                      currency: newMdl > 0 && newEur === 0 ? 'MDL' : 'EUR',
+                      priceFrom: anyFrom,
+                      image: included[0]?.image || '',
+                      features: [],
+                      order: bundle.order,
+                      active: true,
+                    };
+                    return (
+                      <div className={styles.ticketAction}>
+                        <div className={styles.ticketBody}>
+                          <button
+                            type="button"
+                            onClick={() => openBooking(syntheticBundleItem)}
+                            className={styles.ticketMain}
+                          >
+                            <span>{dict?.orderBtn || 'Забронировать'}</span>
+                            <ArrowRight size={14} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => (bundleInCart ? openCart() : addBundle(bundle))}
+                            className={`${styles.ticketStub} ${bundleInCart ? styles.ticketStubAdded : ''}`}
+                            aria-label={bundleInCart ? stub.inLabel : `${stub.label} ${stub.word}`}
+                          >
+                            <span className={styles.ticketStubLabel}>
+                              {bundleInCart ? stub.inLabel : stub.label}
+                            </span>
+                            <span className={styles.ticketStubWord}>
+                              {bundleInCart ? (
+                                <Check size={14} />
+                              ) : (
+                                <>
+                                  <ShoppingBag size={13} />
+                                  <span>{stub.word}</span>
+                                </>
+                              )}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             );
