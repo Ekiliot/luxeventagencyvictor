@@ -1440,6 +1440,10 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
             items: prev.items.map((i) => (i.id === item.id ? item : i)),
           }));
           showToast(t.toasts.itemSaved);
+          setItemModalOpen(false);
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          showToast(errData.error || 'Ошибка сохранения позиции');
         }
       } else {
         const res = await fetch('/api/admin/catalog', {
@@ -1457,11 +1461,15 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
             items: [...prev.items, item],
           }));
           showToast(t.toasts.itemSaved);
+          setItemModalOpen(false);
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          showToast(errData.error || 'Ошибка создания позиции');
         }
       }
-      setItemModalOpen(false);
     } catch (err) {
       console.error('Failed to save catalog item', err);
+      showToast('Ошибка сети при сохранении позиции');
     }
   };
 
@@ -2118,35 +2126,40 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: editingBundle.id, updates: payload }),
         });
-        if (res.ok) {
-          const resData = await res.json();
-          const savedBundle: BundleItem | undefined = resData.item || resData.bundle;
-          if (savedBundle) {
-            setBundles((prev) =>
-              prev.map((b) => (b.id === savedBundle.id ? savedBundle : b))
-            );
-          }
-          showToast(t.bundles.savedToast);
+        if (!res.ok) {
+          showToast('Ошибка сохранения набора');
+          return;
         }
+        const resData = await res.json();
+        const savedBundle: BundleItem | undefined = resData.item || resData.bundle;
+        if (savedBundle) {
+          setBundles((prev) =>
+            prev.map((b) => (b.id === savedBundle.id ? savedBundle : b))
+          );
+        }
+        showToast(t.bundles.savedToast);
       } else {
         const res = await fetch('/api/admin/bundles', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
-        if (res.ok) {
-          const resData = await res.json();
-          const savedBundle: BundleItem | undefined = resData.item || resData.bundle;
-          if (savedBundle) {
-            setBundles((prev) => [...prev, savedBundle]);
-          }
-          showToast(t.bundles.savedToast);
+        if (!res.ok) {
+          showToast('Ошибка сохранения набора');
+          return;
         }
+        const resData = await res.json();
+        const savedBundle: BundleItem | undefined = resData.item || resData.bundle;
+        if (savedBundle) {
+          setBundles((prev) => [...prev, savedBundle]);
+        }
+        showToast(t.bundles.savedToast);
       }
       setBundleModalOpen(false);
       setEditingBundle(null);
     } catch (err) {
       console.error('Failed to save bundle', err);
+      showToast('Ошибка сохранения набора');
     }
   };
 
@@ -2258,15 +2271,23 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
         }
       }
 
-      await Promise.all(
-        Array.from(updatesMap.entries()).map(([id, updates]) =>
-          fetch('/api/admin/catalog', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: 'item', id, updates }),
-          })
-        )
-      );
+      const bulkPayload = Array.from(updatesMap.entries()).map(([id, updates]) => ({
+        id,
+        updates,
+      }));
+
+      if (bulkPayload.length > 0) {
+        const res = await fetch('/api/admin/catalog', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'bulk_items', items: bulkPayload }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          showToast(errData.error || 'Ошибка массового обновления');
+          return;
+        }
+      }
 
       setCatalog((prev) => ({
         ...prev,

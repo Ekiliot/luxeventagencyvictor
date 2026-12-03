@@ -9,6 +9,7 @@ import {
   deleteCatalogCategory,
   addCatalogItem,
   updateCatalogItem,
+  bulkUpdateCatalogItems,
   deleteCatalogItem
 } from '@/lib/db';
 
@@ -60,7 +61,12 @@ export async function PUT(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { type, id, updates } = body;
+    const { type, id, updates, items } = body;
+
+    if (type === 'bulk_items' && Array.isArray(items)) {
+      const updatedItems = await bulkUpdateCatalogItems(items);
+      return NextResponse.json({ success: true, items: updatedItems });
+    }
 
     if (!type || !id || !updates) {
       return NextResponse.json({ error: 'Параметры type, id и updates обязательны' }, { status: 400 });

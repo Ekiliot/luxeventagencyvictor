@@ -401,14 +401,14 @@ export async function getCatalog(): Promise<CatalogData> {
     parsedCatalog.items = await applyItemCosts(parsedCatalog.items);
     return parsedCatalog;
   } catch {
-    await fs.writeFile(CATALOG_FILE, JSON.stringify(DEFAULT_CATALOG, null, 2), 'utf-8');
+    await fs.writeFile(CATALOG_FILE, JSON.stringify(DEFAULT_CATALOG, null, 2), 'utf-8').catch(() => {});
     return DEFAULT_CATALOG;
   }
 }
 
 export async function saveCatalog(catalog: CatalogData): Promise<void> {
   await ensureDirectory();
-  await fs.writeFile(CATALOG_FILE, JSON.stringify(catalog, null, 2), 'utf-8');
+  await fs.writeFile(CATALOG_FILE, JSON.stringify(catalog, null, 2), 'utf-8').catch(() => {});
 }
 
 export async function addCatalogCategory(category: Omit<CatalogCategory, 'id'>): Promise<CatalogCategory> {
@@ -585,12 +585,13 @@ export async function addCatalogItem(item: Omit<CatalogItem, 'id'>): Promise<Cat
     // Fallback
   }
 
+  if (item.cost !== undefined) await setItemCost(newId, item.cost);
+
   const catalog = await getCatalog();
   if (!catalog.items.some(i => i.id === newItem.id)) {
     catalog.items.push(newItem);
   }
   await saveCatalog(catalog);
-  if (item.cost !== undefined) await setItemCost(newId, item.cost);
   return newItem;
 }
 
@@ -606,47 +607,53 @@ export async function updateCatalogItem(id: string, updates: Partial<CatalogItem
     : (parsed && updates.price !== undefined ? parsed.currency : undefined);
   const normalizedPriceFrom = typeof updates.priceFrom === 'boolean' ? updates.priceFrom : undefined;
 
-  try {
-    const { error } = await supabase.from('catalog_items').update({
-      ...(updates.categoryId ? { category_id: updates.categoryId } : {}),
-      ...(updates.title?.ru ? { title_ru: updates.title.ru } : {}),
-      ...(updates.title?.ro ? { title_ro: updates.title.ro } : {}),
-      ...(updates.title?.en ? { title_en: updates.title.en } : {}),
-      ...(updates.description?.ru ? { description_ru: updates.description.ru } : {}),
-      ...(updates.description?.ro ? { description_ro: updates.description.ro } : {}),
-      ...(updates.description?.en ? { description_en: updates.description.en } : {}),
-      ...(normalizedPrice !== undefined ? { price: normalizedPrice } : {}),
-      ...(normalizedCurrency !== undefined ? { currency: normalizedCurrency } : {}),
-      ...(normalizedPriceFrom !== undefined ? { price_from: normalizedPriceFrom } : {}),
-      ...(updates.image ? { image: updates.image } : {}),
-      ...(updates.badge !== undefined ? { badge: updates.badge } : {}),
-      ...(updates.features ? { features: updates.features } : {}),
-      ...(updates.active !== undefined ? { active: updates.active } : {})
-    }).eq('id', id);
+  const updatePayload = {
+    ...(updates.categoryId ? { category_id: updates.categoryId } : {}),
+    ...(updates.title?.ru ? { title_ru: updates.title.ru } : {}),
+    ...(updates.title?.ro ? { title_ro: updates.title.ro } : {}),
+    ...(updates.title?.en ? { title_en: updates.title.en } : {}),
+    ...(updates.description?.ru ? { description_ru: updates.description.ru } : {}),
+    ...(updates.description?.ro ? { description_ro: updates.description.ro } : {}),
+    ...(updates.description?.en ? { description_en: updates.description.en } : {}),
+    ...(normalizedPrice !== undefined ? { price: normalizedPrice } : {}),
+    ...(normalizedCurrency !== undefined ? { currency: normalizedCurrency } : {}),
+    ...(normalizedPriceFrom !== undefined ? { price_from: normalizedPriceFrom } : {}),
+    ...(updates.image ? { image: updates.image } : {}),
+    ...(updates.badge !== undefined ? { badge: updates.badge } : {}),
+    ...(updates.features ? { features: updates.features } : {}),
+    ...(updates.active !== undefined ? { active: updates.active } : {})
+  };
 
-    // Fallback if Supabase table hasn't been migrated with currency/price_from columns yet
-    if (error && (normalizedCurrency !== undefined || normalizedPriceFrom !== undefined)) {
-      const legacyPrice = normalizedPrice !== undefined
-        ? `${normalizedPriceFrom ? 'от ' : ''}${normalizedPrice} ${(normalizedCurrency || 'EUR') === 'MDL' ? 'MDL' : '€'}`
-        : undefined;
-      await supabase.from('catalog_items').update({
-        ...(updates.categoryId ? { category_id: updates.categoryId } : {}),
-        ...(updates.title?.ru ? { title_ru: updates.title.ru } : {}),
-        ...(updates.title?.ro ? { title_ro: updates.title.ro } : {}),
-        ...(updates.title?.en ? { title_en: updates.title.en } : {}),
-        ...(updates.description?.ru ? { description_ru: updates.description.ru } : {}),
-        ...(updates.description?.ro ? { description_ro: updates.description.ro } : {}),
-        ...(updates.description?.en ? { description_en: updates.description.en } : {}),
-        ...(legacyPrice !== undefined ? { price: legacyPrice } : {}),
-        ...(updates.image ? { image: updates.image } : {}),
-        ...(updates.badge !== undefined ? { badge: updates.badge } : {}),
-        ...(updates.features ? { features: updates.features } : {}),
-        ...(updates.active !== undefined ? { active: updates.active } : {})
-      }).eq('id', id);
+  try {
+    if (Object.keys(updatePayload).length > 0) {
+      const { error } = await supabase.from('catalog_items').update(updatePayload).eq('id', id);
+
+      // Fallback if Supabase table hasn't been migrated with currency/price_from columns yet
+      if (error && (normalizedCurrency !== undefined || normalizedPriceFrom !== undefined)) {
+        const legacyPrice = normalizedPrice !== undefined
+          ? `${normalizedPriceFrom ? 'от ' : ''}${normalizedPrice} ${(normalizedCurrency || 'EUR') === 'MDL' ? 'MDL' : '€'}`
+          : undefined;
+        await supabase.from('catalog_items').update({
+          ...(updates.categoryId ? { category_id: updates.categoryId } : {}),
+          ...(updates.title?.ru ? { title_ru: updates.title.ru } : {}),
+          ...(updates.title?.ro ? { title_ro: updates.title.ro } : {}),
+          ...(updates.title?.en ? { title_en: updates.title.en } : {}),
+          ...(updates.description?.ru ? { description_ru: updates.description.ru } : {}),
+          ...(updates.description?.ro ? { description_ro: updates.description.ro } : {}),
+          ...(updates.description?.en ? { description_en: updates.description.en } : {}),
+          ...(legacyPrice !== undefined ? { price: legacyPrice } : {}),
+          ...(updates.image ? { image: updates.image } : {}),
+          ...(updates.badge !== undefined ? { badge: updates.badge } : {}),
+          ...(updates.features ? { features: updates.features } : {}),
+          ...(updates.active !== undefined ? { active: updates.active } : {})
+        }).eq('id', id);
+      }
     }
   } catch {
     // Fallback
   }
+
+  if (updates.cost !== undefined) await setItemCost(id, updates.cost);
 
   const catalog = await getCatalog();
   const index = catalog.items.findIndex(i => i.id === id);
@@ -660,8 +667,67 @@ export async function updateCatalogItem(id: string, updates: Partial<CatalogItem
     ...(normalizedPriceFrom !== undefined ? { priceFrom: normalizedPriceFrom } : {})
   };
   await saveCatalog(catalog);
-  if (updates.cost !== undefined) await setItemCost(id, updates.cost);
   return catalog.items[index];
+}
+
+export async function bulkUpdateCatalogItems(
+  entries: Array<{ id: string; updates: Partial<CatalogItem> }>
+): Promise<CatalogItem[]> {
+  const updatedMap = new Map<string, CatalogItem>();
+  const costBatch: Record<string, string> = {};
+  let hasCostChanges = false;
+  let needsCatalogFetch = false;
+
+  for (const { id, updates } of entries) {
+    if (updates.cost !== undefined) {
+      costBatch[id] = String(updates.cost ?? '').trim();
+      hasCostChanges = true;
+    }
+    const { cost: _omitCost, ...dbUpdates } = updates;
+    if (Object.keys(dbUpdates).length > 0) {
+      const res = await updateCatalogItem(id, dbUpdates);
+      if (res) updatedMap.set(id, res);
+    } else {
+      needsCatalogFetch = true;
+    }
+  }
+
+  if (hasCostChanges) {
+    const costs = await readSettingsMap('item_costs');
+    for (const [id, clean] of Object.entries(costBatch)) {
+      if (clean) costs[id] = clean;
+      else delete costs[id];
+    }
+    await supabase
+      .from('app_settings')
+      .upsert({
+        key: 'item_costs',
+        value: costs,
+        updated_at: new Date().toISOString(),
+      })
+      .then(() => {}, () => {});
+  }
+
+  if (needsCatalogFetch) {
+    const catalog = await getCatalog();
+    for (const { id } of entries) {
+      if (!updatedMap.has(id)) {
+        const found = catalog.items.find((i) => i.id === id);
+        if (found) updatedMap.set(id, found);
+      }
+    }
+  }
+
+  const updatedItems = Array.from(updatedMap.values());
+  if (hasCostChanges) {
+    for (const it of updatedItems) {
+      if (costBatch[it.id] !== undefined) {
+        it.cost = costBatch[it.id] || undefined;
+      }
+    }
+  }
+
+  return updatedItems;
 }
 
 export async function deleteCatalogItem(id: string): Promise<boolean> {
@@ -686,7 +752,7 @@ export async function getAnalytics(): Promise<AnalyticsData> {
     const raw = await fs.readFile(ANALYTICS_FILE, 'utf-8');
     return JSON.parse(raw);
   } catch {
-    await fs.writeFile(ANALYTICS_FILE, JSON.stringify(DEFAULT_ANALYTICS, null, 2), 'utf-8');
+    await fs.writeFile(ANALYTICS_FILE, JSON.stringify(DEFAULT_ANALYTICS, null, 2), 'utf-8').catch(() => {});
     return DEFAULT_ANALYTICS;
   }
 }
@@ -1604,13 +1670,13 @@ export async function addBundle(bundle: Omit<BundleItem, 'id'>): Promise<BundleI
     // fallback
   }
 
+  if (bundle.cost !== undefined) await setBundleCost(newId, bundle.cost);
   await ensureDirectory();
   const items = await getBundles();
   if (!items.some((b) => b.id === newBundle.id)) {
     items.push(newBundle);
   }
   await fs.writeFile(BUNDLES_FILE, JSON.stringify(items, null, 2), 'utf-8').catch(() => {});
-  if (bundle.cost !== undefined) await setBundleCost(newId, bundle.cost);
   return newBundle;
 }
 
@@ -1641,6 +1707,7 @@ export async function updateBundle(
     // fallback
   }
 
+  if (updates.cost !== undefined) await setBundleCost(id, updates.cost);
   await ensureDirectory();
   const items = await getBundles();
   const idx = items.findIndex((b) => b.id === id);
@@ -1648,7 +1715,6 @@ export async function updateBundle(
 
   items[idx] = { ...items[idx], ...updates };
   await fs.writeFile(BUNDLES_FILE, JSON.stringify(items, null, 2), 'utf-8').catch(() => {});
-  if (updates.cost !== undefined) await setBundleCost(id, updates.cost);
   return items[idx];
 }
 
