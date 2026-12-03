@@ -12,6 +12,7 @@ import {
   PortfolioItem,
   B2BItem,
   BundleItem,
+  ReviewItem,
   AnalyticsData, 
   VisitRecord,
   ClientDossier 
@@ -24,6 +25,7 @@ const CATALOG_FILE = path.join(DATA_DIR, 'catalog.json');
 const PORTFOLIO_FILE = path.join(DATA_DIR, 'portfolio.json');
 const B2B_FILE = path.join(DATA_DIR, 'b2b.json');
 const BUNDLES_FILE = path.join(DATA_DIR, 'bundles.json');
+const REVIEWS_FILE = path.join(DATA_DIR, 'reviews.json');
 const ANALYTICS_FILE = path.join(DATA_DIR, 'analytics.json');
 const CLIENTS_FILE = path.join(DATA_DIR, 'clients.json');
 
@@ -1600,6 +1602,180 @@ export async function deleteBundle(id: string): Promise<boolean> {
   const items = await getBundles();
   const filtered = items.filter((b) => b.id !== id);
   await fs.writeFile(BUNDLES_FILE, JSON.stringify(filtered, null, 2), 'utf-8').catch(() => {});
+  return true;
+}
+
+// --- VIDEO & SOCIAL REVIEWS (persisted in Supabase `reviews` + mirrored in `app_settings`) ---
+async function mirrorReviewsToAppSettings(list: ReviewItem[]): Promise<void> {
+  try {
+    await supabase.from('app_settings').upsert({
+      key: 'reviews_list',
+      value: list,
+      updated_at: new Date().toISOString(),
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function getReviews(): Promise<ReviewItem[]> {
+  try {
+    const { data, error } = await supabase
+      .from('reviews')
+      .select('*')
+      .order('order_index', { ascending: true });
+
+    if (!error && Array.isArray(data) && data.length > 0) {
+      return data.map((r: any) => ({
+        id: r.id,
+        postUrl: r.post_url || '',
+        platform: r.platform || 'instagram',
+        authorName: r.author_name || '',
+        authorAvatar: r.author_avatar || '',
+        coverImage: r.cover_image || '',
+        caption: {
+          ru: r.caption_ru || '',
+          ro: r.caption_ro || r.caption_ru || '',
+          en: r.caption_en || r.caption_ru || '',
+        },
+        order: r.order_index || 0,
+        active: r.active !== false,
+      }));
+    }
+  } catch {
+    // fallback to app_settings below
+  }
+
+  // Fallback to existing `app_settings` table on Vercel (works with zero SQL migration!)
+  try {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', 'reviews_list')
+      .maybeSingle();
+
+    if (!error && Array.isArray(data?.value)) {
+      return data.value as ReviewItem[];
+    }
+  } catch {
+    // fallback to local file
+  }
+
+  await ensureDirectory();
+  try {
+    const raw = await fs.readFile(REVIEWS_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function addReview(review: Omit<ReviewItem, 'id'>): Promise<ReviewItem> {
+  const newId = `rev_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  const newItem: ReviewItem = {
+    id: newId,
+    postUrl: review.postUrl.trim(),
+    platform: review.platform || 'instagram',
+    authorName: review.authorName.trim(),
+    authorAvatar: review.authorAvatar || '',
+    coverImage: review.coverImage || '',
+    caption: {
+      ru: review.caption?.ru || '',
+      ro: review.caption?.ro || review.caption?.ru || '',
+      en: review.caption?.en || review.caption?.ru || '',
+    },
+    order: review.order || 1,
+    active: review.active !== false,
+  };
+
+  const current = await getReviews();
+  const nextList = [newItem, ...current.filter((r) => r.id !== newId)];
+
+  try {
+    await supabase.from('reviews').insert({
+      id: newItem.id,
+      post_url: newItem.postUrl,
+      platform: newItem.platform,
+      author_name: newItem.authorName,
+      author_avatar: newItem.authorAvatar,
+      cover_image: newItem.coverImage,
+      caption_ru: newItem.caption.ru,
+      caption_ro: newItem.caption.ro,
+      caption_en: newItem.caption.en,
+      order_index: newItem.order,
+      active: newItem.active,
+    });
+  } catch {
+    // fallback
+  }
+
+  await mirrorReviewsToAppSettings(nextList);
+  await ensureDirectory();
+  await fs.writeFile(REVIEWS_FILE, JSON.stringify(nextList, null, 2), 'utf-8').catch(() => {});
+  return newItem;
+}
+
+export async function updateReview(
+  id: string,
+  updates: Partial<ReviewItem>
+): Promise<ReviewItem | null> {
+  const items = await getReviews();
+  const idx = items.findIndex((r) => r.id === id);
+  if (idx === -1) return null;
+
+  const merged: ReviewItem = {
+    ...items[idx],
+    ...updates,
+    caption: updates.caption
+      ? {
+          ru: updates.caption.ru ?? items[idx].caption.ru,
+          ro: updates.caption.ro ?? items[idx].caption.ro,
+          en: updates.caption.en ?? items[idx].caption.en,
+        }
+      : items[idx].caption,
+  };
+  items[idx] = merged;
+
+  try {
+    await supabase
+      .from('reviews')
+      .update({
+        post_url: merged.postUrl,
+        platform: merged.platform,
+        author_name: merged.authorName,
+        author_avatar: merged.authorAvatar,
+        cover_image: merged.coverImage,
+        caption_ru: merged.caption.ru,
+        caption_ro: merged.caption.ro,
+        caption_en: merged.caption.en,
+        order_index: merged.order,
+        active: merged.active,
+      })
+      .eq('id', id);
+  } catch {
+    // fallback
+  }
+
+  await mirrorReviewsToAppSettings(items);
+  await ensureDirectory();
+  await fs.writeFile(REVIEWS_FILE, JSON.stringify(items, null, 2), 'utf-8').catch(() => {});
+  return merged;
+}
+
+export async function deleteReview(id: string): Promise<boolean> {
+  const items = await getReviews();
+  const filtered = items.filter((r) => r.id !== id);
+
+  try {
+    await supabase.from('reviews').delete().eq('id', id);
+  } catch {
+    // fallback
+  }
+
+  await mirrorReviewsToAppSettings(filtered);
+  await ensureDirectory();
+  await fs.writeFile(REVIEWS_FILE, JSON.stringify(filtered, null, 2), 'utf-8').catch(() => {});
   return true;
 }
 

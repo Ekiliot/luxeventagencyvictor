@@ -80,6 +80,18 @@ export interface BundleItem {
   active: boolean;
 }
 
+export interface ReviewItem {
+  id: string;
+  postUrl: string;
+  platform: 'instagram' | 'tiktok' | 'youtube' | 'facebook' | 'other';
+  authorName: string; // e.g. "@alinamoldova"
+  authorAvatar?: string; // Base64 or URL
+  coverImage?: string; // Optional vertical video cover/frame (Base64 or URL)
+  caption: LocalizedString; // Video/post description (ru, ro, en)
+  order: number;
+  active: boolean;
+}
+
 export interface PushSubscriptionRecord {
   id: string;
   endpoint: string;

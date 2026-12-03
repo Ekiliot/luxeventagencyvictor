@@ -151,6 +151,22 @@ create table if not exists public.app_settings (
   updated_at timestamptz default now()
 );
 
+-- 11. Видео-отзывы и посты клиентов (Instagram / TikTok / YouTube)
+create table if not exists public.reviews (
+  id text primary key,
+  post_url text not null,
+  platform text default 'instagram',
+  author_name text not null,
+  author_avatar text,
+  cover_image text,
+  caption_ru text,
+  caption_ro text,
+  caption_en text,
+  order_index int default 0,
+  active boolean default true,
+  created_at timestamptz default now()
+);
+
 -- =========================================================================
 -- МИГРАЦИЯ ДЛЯ УЖЕ СУЩЕСТВУЮЩИХ ТАБЛИЦ (безопасное добавление новых колонок)
 -- =========================================================================

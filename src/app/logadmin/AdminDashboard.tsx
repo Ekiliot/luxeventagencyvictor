@@ -50,6 +50,7 @@ import {
   BellRing,
   BellOff,
   Gift,
+  Play,
 } from 'lucide-react';
 import {
   Currency,
@@ -61,6 +62,7 @@ import {
   PortfolioItem,
   B2BItem,
   BundleItem,
+  ReviewItem,
   LocalizedString,
   AnalyticsData,
   ClientDossier,
@@ -95,7 +97,7 @@ interface AdminDashboardProps {
   onLangChange: (l: AdminLang) => void;
 }
 
-type AdminTab = 'dashboard' | 'leads' | 'clients' | 'catalog' | 'bundles' | 'portfolio' | 'b2b' | 'analytics';
+type AdminTab = 'dashboard' | 'leads' | 'clients' | 'catalog' | 'bundles' | 'portfolio' | 'reviews' | 'b2b' | 'analytics';
 type ClientSort = 'newest' | 'eventDate' | 'budget';
 
 interface ToastMsg {
@@ -149,6 +151,10 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const [catalog, setCatalog] = useState<CatalogData>({ categories: [], items: [] });
   const [bundles, setBundles] = useState<BundleItem[]>([]);
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [editingReview, setEditingReview] = useState<Partial<ReviewItem> | null>(null);
+  const [isExtractingReview, setIsExtractingReview] = useState(false);
   const [b2bItems, setB2bItems] = useState<B2BItem[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -709,13 +715,14 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
   const fetchData = async () => {
     setIsLoading(true);
     try {
-      const [leadsRes, clientsRes, catRes, bundlesRes, portRes, b2bRes, analyticsRes] =
+      const [leadsRes, clientsRes, catRes, bundlesRes, portRes, reviewsRes, b2bRes, analyticsRes] =
         await Promise.all([
           fetch('/api/admin/leads'),
           fetch('/api/admin/clients'),
           fetch('/api/admin/catalog'),
           fetch('/api/admin/bundles'),
           fetch('/api/admin/portfolio'),
+          fetch('/api/admin/reviews'),
           fetch('/api/admin/b2b'),
           fetch('/api/admin/analytics'),
         ]);
@@ -745,6 +752,10 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
       if (portRes.ok) {
         const data = await portRes.json();
         setPortfolio(data.items || []);
+      }
+      if (reviewsRes.ok) {
+        const data = await reviewsRes.json();
+        setReviews(data.items || []);
       }
       if (b2bRes.ok) {
         const data = await b2bRes.json();
@@ -2279,6 +2290,165 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
     }
   };
 
+  // --- VIDEO & SOCIAL REVIEWS ACTIONS ---
+  const openAddReviewModal = () => {
+    setEditingReview({
+      postUrl: '',
+      platform: 'instagram',
+      authorName: '',
+      authorAvatar: '',
+      coverImage: '',
+      caption: { ru: '', ro: '', en: '' },
+      order: reviews.length + 1,
+      active: true,
+    });
+    setReviewModalOpen(true);
+  };
+
+  const openEditReviewModal = (r: ReviewItem) => {
+    setEditingReview({ ...r, caption: { ...r.caption } });
+    setReviewModalOpen(true);
+  };
+
+  const handleExtractReviewUrl = async () => {
+    const url = editingReview?.postUrl?.trim();
+    if (!url) return;
+    setIsExtractingReview(true);
+    try {
+      const res = await fetch('/api/admin/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'extract', url }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.extracted) {
+        const ext = data.extracted;
+        setEditingReview((prev) =>
+          prev
+            ? {
+                ...prev,
+                postUrl: ext.postUrl || prev.postUrl,
+                platform: ext.platform || prev.platform,
+                authorName: ext.authorName || prev.authorName,
+                authorAvatar: ext.authorAvatar || prev.authorAvatar,
+                coverImage: ext.coverImage || prev.coverImage,
+                caption: {
+                  ru: ext.caption || prev.caption?.ru || '',
+                  ro: prev.caption?.ro || '',
+                  en: prev.caption?.en || '',
+                },
+              }
+            : prev
+        );
+        showToast(
+          lang === 'ro'
+            ? 'Datele postării au fost extrase automat!'
+            : 'Данные поста (аватар, никнейм и описание) подтянуты!'
+        );
+      } else {
+        showToast(
+          lang === 'ro'
+            ? 'Introduceți manual numele dacă postarea este privată'
+            : 'Пост закрыт — проверьте/дополните поля ниже вручную'
+        );
+      }
+    } catch {
+      showToast('Ошибка при чтении ссылки');
+    } finally {
+      setIsExtractingReview(false);
+    }
+  };
+
+  const handleTranslateReviewModal = async () => {
+    if (!editingReview) return;
+    const tr = await autoTranslateFields(
+      { caption: editingReview.caption || { ru: '', ro: '', en: '' } },
+      true
+    );
+    if (tr?.caption) {
+      setEditingReview((prev) => (prev ? { ...prev, caption: tr.caption } : prev));
+    }
+  };
+
+  const handleToggleReviewActive = async (r: ReviewItem) => {
+    const nextActive = r.active === false;
+    setReviews((prev) =>
+      prev.map((item) => (item.id === r.id ? { ...item, active: nextActive } : item))
+    );
+    await fetch('/api/admin/reviews', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: r.id, updates: { active: nextActive } }),
+    }).catch(() => {});
+    showToast(t.toasts.visibilityUpdated);
+  };
+
+  const handleSaveReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingReview?.postUrl || !editingReview?.authorName) return;
+
+    let finalCaption = editingReview.caption || { ru: '', ro: '', en: '' };
+    if (finalCaption.ru?.trim() && (!finalCaption.ro?.trim() || !finalCaption.en?.trim())) {
+      const tr = await autoTranslateFields({ caption: finalCaption }, false);
+      if (tr?.caption) finalCaption = tr.caption;
+    }
+
+    const baseCap = finalCaption.ru || finalCaption.ro || finalCaption.en || '';
+    const payload = {
+      postUrl: editingReview.postUrl.trim(),
+      platform: editingReview.platform || 'instagram',
+      authorName: editingReview.authorName.trim().startsWith('@')
+        ? editingReview.authorName.trim()
+        : `@${editingReview.authorName.trim()}`,
+      authorAvatar: editingReview.authorAvatar || '',
+      coverImage: editingReview.coverImage || '',
+      caption: {
+        ru: finalCaption.ru || baseCap,
+        ro: finalCaption.ro || baseCap,
+        en: finalCaption.en || baseCap,
+      },
+      order: Number(editingReview.order) || 1,
+      active: editingReview.active !== false,
+    };
+
+    if (editingReview.id) {
+      const res = await fetch('/api/admin/reviews', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: editingReview.id, updates: payload }),
+      });
+      if (res.ok) {
+        const { item } = await res.json();
+        if (item) setReviews((prev) => prev.map((r) => (r.id === item.id ? item : r)));
+        showToast(lang === 'ro' ? 'Recenzia a fost salvată' : 'Отзыв сохранён');
+      }
+    } else {
+      const res = await fetch('/api/admin/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const { item } = await res.json();
+        if (item) setReviews((prev) => [item, ...prev]);
+        showToast(lang === 'ro' ? 'Recenzia a fost adăugată' : 'Отзыв опубликован');
+      }
+    }
+    setReviewModalOpen(false);
+    setEditingReview(null);
+  };
+
+  const handleDeleteReview = (id: string) => {
+    askConfirm(
+      lang === 'ro' ? 'Ștergeți această recenzie?' : 'Удалить этот отзыв?',
+      async () => {
+        setReviews((prev) => prev.filter((r) => r.id !== id));
+        await fetch(`/api/admin/reviews?id=${id}`, { method: 'DELETE' }).catch(() => {});
+        showToast(lang === 'ro' ? 'Recenzie ștearsă' : 'Отзыв удалён');
+      }
+    );
+  };
+
   const handleBulkLeadsDelete = () => {
     if (selectedLeadIds.length === 0) return;
     const count = selectedLeadIds.length;
@@ -2482,6 +2652,14 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
               <ImageIcon size={17} />
               <span>{t.tabs.portfolio}</span>
               <span className={styles.badgePillMuted}>{portfolio.length}</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('reviews')}
+              className={`${styles.sidebarBtn} ${activeTab === 'reviews' ? styles.sidebarBtnActive : ''}`}
+            >
+              <MessageSquare size={17} />
+              <span>{t.tabs.reviews}</span>
+              <span className={styles.badgePillMuted}>{reviews.length}</span>
             </button>
             <button
               onClick={() => setActiveTab('b2b')}
@@ -5017,6 +5195,163 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
               )}
             </div>
           )}
+
+          {/* TAB: VIDEO & SOCIAL REVIEWS */}
+          {activeTab === 'reviews' && (
+            <div>
+              <div className={styles.pageHeader}>
+                <div>
+                  <h2 className={styles.pageTitle}>
+                    {lang === 'ro' ? 'Video-Recenzii și Postări Clienți' : 'Видео-отзывы и публикации клиентов'}
+                  </h2>
+                  <p className={styles.pageSubtitle}>
+                    {lang === 'ro'
+                      ? 'Adăugați linkul către postarea din Instagram / TikTok / YouTube — avatarul, numele și descrierea se extrag automat și apar pe pagina principală și în Portofoliu.'
+                      : 'Вставьте ссылку на пост или Reels / TikTok — аватарка, никнейм, обложка и текст подтянутся автоматически и появятся на Главной и в Портфолио.'}
+                  </p>
+                </div>
+                <button onClick={openAddReviewModal} className={styles.primaryBtn}>
+                  <Plus size={16} />
+                  <span>{lang === 'ro' ? 'Adaugă recenzie' : 'Добавить отзыв'}</span>
+                </button>
+              </div>
+
+              {reviews.length === 0 ? (
+                <div className={styles.emptyBox}>
+                  <MessageSquare size={42} color="#64748b" style={{ margin: '0 auto 0.75rem' }} />
+                  <h3 style={{ color: '#ffffff', marginBottom: '0.4rem' }}>
+                    {lang === 'ro' ? 'Nicio recenzie adăugată încă' : 'Отзывов пока нет'}
+                  </h3>
+                  <p style={{ color: '#94a3b8', fontSize: '0.88rem', marginBottom: '1.25rem' }}>
+                    {lang === 'ro'
+                      ? 'Adăugați primul link către un video sau postare de la client.'
+                      : 'Добавьте первую ссылку на видео-отзыв из Instagram или TikTok.'}
+                  </p>
+                  <button onClick={openAddReviewModal} className={styles.primaryBtn}>
+                    <Plus size={16} />
+                    <span>{lang === 'ro' ? 'Adaugă recenzie' : 'Добавить отзыв'}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className={styles.catalogGrid}>
+                  {reviews.map((rev) => (
+                    <div
+                      key={rev.id}
+                      className={styles.catalogCard}
+                      style={{ opacity: rev.active === false ? 0.55 : 1 }}
+                    >
+                      <div className={styles.catalogThumb} style={{ height: '240px' }}>
+                        {rev.coverImage ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={rev.coverImage}
+                            alt={rev.authorName}
+                            className={styles.catalogImg}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              background: 'linear-gradient(145deg, #1b2234 0%, #0d111a 100%)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Play size={34} color="#e5c365" />
+                          </div>
+                        )}
+                        <div
+                          style={{
+                            position: 'absolute',
+                            top: 10,
+                            left: 10,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            padding: '4px 10px 4px 5px',
+                            borderRadius: '999px',
+                            background: 'rgba(9, 11, 16, 0.85)',
+                            backdropFilter: 'blur(8px)',
+                          }}
+                        >
+                          {rev.authorAvatar ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={rev.authorAvatar}
+                              alt={rev.authorName}
+                              style={{ width: 26, height: 26, borderRadius: '50%', objectFit: 'cover' }}
+                            />
+                          ) : (
+                            <span
+                              style={{
+                                width: 26,
+                                height: 26,
+                                borderRadius: '50%',
+                                background: '#d4af37',
+                                color: '#090b10',
+                                fontWeight: 700,
+                                fontSize: '0.75rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              {rev.authorName.replace(/^@/, '').charAt(0).toUpperCase() || 'L'}
+                            </span>
+                          )}
+                          <span style={{ color: '#ffffff', fontSize: '0.78rem', fontWeight: 600 }}>
+                            {rev.authorName}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className={styles.catalogBody}>
+                        <span className={styles.catalogCategory}>{rev.platform.toUpperCase()}</span>
+                        <p className={styles.catalogDesc} style={{ marginTop: '0.35rem' }}>
+                          {getLoc(rev.caption) || '—'}
+                        </p>
+                        <div className={styles.catalogActions}>
+                          <button
+                            onClick={() => openEditReviewModal(rev)}
+                            className={styles.actionBtn}
+                            style={{ flex: 1, justifyContent: 'center' }}
+                          >
+                            <Edit3 size={14} />
+                            <span>{t.catalog.editBtn}</span>
+                          </button>
+                          <button
+                            onClick={() => handleToggleReviewActive(rev)}
+                            className={styles.iconBtnSmall}
+                            title={t.catalog.toggleVisibility}
+                          >
+                            {rev.active === false ? <EyeOff size={14} /> : <Eye size={14} />}
+                          </button>
+                          <a
+                            href={rev.postUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={styles.iconBtnSmall}
+                            title="Open post"
+                          >
+                            <ExternalLink size={14} />
+                          </a>
+                          <button
+                            onClick={() => handleDeleteReview(rev.id)}
+                            className={styles.deleteIconBtn}
+                            title={t.catalog.deleteBtn}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </main>
       </div>
 
@@ -5069,6 +5404,14 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
         >
           <ImageIcon size={18} />
           <span>{t.tabs.portfolio}</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('reviews')}
+          className={`${styles.mobileNavBtn} ${activeTab === 'reviews' ? styles.activeMobileTab : ''}`}
+        >
+          <MessageSquare size={18} />
+          <span>{t.tabs.reviews}</span>
         </button>
 
         <button
@@ -7131,6 +7474,294 @@ export function AdminDashboard({ onLogout, lang, onLangChange }: AdminDashboardP
                 </>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADD / EDIT VIDEO & SOCIAL REVIEW */}
+      {reviewModalOpen && editingReview && (
+        <div className={styles.modalOverlay} onClick={() => setReviewModalOpen(false)}>
+          <div
+            className={styles.modalWindow}
+            style={{ maxWidth: '600px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <h3 className={styles.modalTitle}>
+                {editingReview.id
+                  ? lang === 'ro'
+                    ? 'Editează recenzia'
+                    : 'Редактировать отзыв'
+                  : lang === 'ro'
+                    ? 'Adaugă recenzie din link'
+                    : 'Добавить отзыв по ссылке'}
+              </h3>
+              <button onClick={() => setReviewModalOpen(false)} className={styles.modalCloseBtn}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveReview}>
+              {/* Link Input + 1-Click Auto-Extract */}
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>
+                  {lang === 'ro'
+                    ? 'Link către postare / video (Instagram, TikTok, YouTube) *'
+                    : 'Ссылка на пост / видео (Instagram, TikTok, YouTube) *'}
+                </label>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <input
+                    type="url"
+                    required
+                    placeholder="https://www.instagram.com/reel/... или https://www.tiktok.com/@..."
+                    className={styles.formInput}
+                    style={{ flex: 1, minWidth: '220px' }}
+                    value={editingReview.postUrl || ''}
+                    onChange={(e) =>
+                      setEditingReview({ ...editingReview, postUrl: e.target.value })
+                    }
+                  />
+                  <button
+                    type="button"
+                    disabled={isExtractingReview || !editingReview.postUrl?.trim()}
+                    onClick={handleExtractReviewUrl}
+                    className={styles.primaryBtn}
+                  >
+                    {isExtractingReview ? (
+                      <Loader2 size={15} className={styles.spinIcon} />
+                    ) : (
+                      <Sparkles size={15} />
+                    )}
+                    <span>
+                      {isExtractingReview
+                        ? lang === 'ro'
+                          ? 'Se extrage...'
+                          : 'Загрузка...'
+                        : lang === 'ro'
+                          ? 'Extrage din link'
+                          : 'Подтянуть данные'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Universal Auto-Translate Bar */}
+              <div className={styles.aiTranslateBar}>
+                <span className={styles.aiTranslateHint}>{t.translate.hint}</span>
+                <button
+                  type="button"
+                  disabled={isTranslating}
+                  onClick={handleTranslateReviewModal}
+                  className={styles.aiTranslateBtn}
+                >
+                  {isTranslating ? (
+                    <Loader2 size={14} className={styles.spinIcon} />
+                  ) : (
+                    <Sparkles size={14} />
+                  )}
+                  <span>{isTranslating ? t.translate.translating : t.translate.btnShort}</span>
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    {lang === 'ro' ? 'Nickname autor (@username) *' : 'Никнейм автора (@username) *'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="@alina.events"
+                    className={styles.formInput}
+                    value={editingReview.authorName || ''}
+                    onChange={(e) =>
+                      setEditingReview({ ...editingReview, authorName: e.target.value })
+                    }
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    {lang === 'ro' ? 'Platformă' : 'Платформа'}
+                  </label>
+                  <select
+                    className={styles.formInput}
+                    value={editingReview.platform || 'instagram'}
+                    onChange={(e) =>
+                      setEditingReview({
+                        ...editingReview,
+                        platform: e.target.value as ReviewItem['platform'],
+                      })
+                    }
+                  >
+                    <option value="instagram">Instagram</option>
+                    <option value="tiktok">TikTok</option>
+                    <option value="youtube">YouTube</option>
+                    <option value="facebook">Facebook</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Avatar & Cover Preview / Upload */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    {lang === 'ro' ? 'Avatar profil (auto sau încarcă)' : 'Аватарка профиля (авто или файл)'}
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    {editingReview.authorAvatar && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={editingReview.authorAvatar}
+                        alt="avatar"
+                        style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
+                      />
+                    )}
+                    <input
+                      type="text"
+                      placeholder="URL / Base64..."
+                      className={styles.formInput}
+                      value={editingReview.authorAvatar || ''}
+                      onChange={(e) =>
+                        setEditingReview({ ...editingReview, authorAvatar: e.target.value })
+                      }
+                    />
+                    <label className={styles.actionBtn} style={{ cursor: 'pointer', flexShrink: 0 }}>
+                      <Upload size={14} />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            optimizeFileToBase64(file, (b64) =>
+                              setEditingReview((prev) => (prev ? { ...prev, authorAvatar: b64 } : prev))
+                            );
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    {lang === 'ro' ? 'Copertă video (auto sau încarcă)' : 'Обложка видео (авто или кадр)'}
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    {editingReview.coverImage && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={editingReview.coverImage}
+                        alt="cover"
+                        style={{ width: 36, height: 36, borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }}
+                      />
+                    )}
+                    <input
+                      type="text"
+                      placeholder="URL / Base64..."
+                      className={styles.formInput}
+                      value={editingReview.coverImage || ''}
+                      onChange={(e) =>
+                        setEditingReview({ ...editingReview, coverImage: e.target.value })
+                      }
+                    />
+                    <label className={styles.actionBtn} style={{ cursor: 'pointer', flexShrink: 0 }}>
+                      <Upload size={14} />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            optimizeFileToBase64(file, (b64) =>
+                              setEditingReview((prev) => (prev ? { ...prev, coverImage: b64 } : prev))
+                            );
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {/* Video Caption RU / RO / EN */}
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>
+                  {lang === 'ro' ? 'Descriere video / text recenzie (RU)' : 'Описание видео / текст отзыва (RU)'}
+                </label>
+                <textarea
+                  rows={2}
+                  className={styles.formInput}
+                  placeholder="Невероятно красивый декор и подарки..."
+                  value={editingReview.caption?.ru || ''}
+                  onChange={(e) =>
+                    setEditingReview({
+                      ...editingReview,
+                      caption: {
+                        ru: e.target.value,
+                        ro: editingReview.caption?.ro || '',
+                        en: editingReview.caption?.en || '',
+                      },
+                    })
+                  }
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Română</label>
+                  <textarea
+                    rows={2}
+                    className={styles.formInput}
+                    value={editingReview.caption?.ro || ''}
+                    onChange={(e) =>
+                      setEditingReview({
+                        ...editingReview,
+                        caption: {
+                          ru: editingReview.caption?.ru || '',
+                          ro: e.target.value,
+                          en: editingReview.caption?.en || '',
+                        },
+                      })
+                    }
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>English</label>
+                  <textarea
+                    rows={2}
+                    className={styles.formInput}
+                    value={editingReview.caption?.en || ''}
+                    onChange={(e) =>
+                      setEditingReview({
+                        ...editingReview,
+                        caption: {
+                          ru: editingReview.caption?.ru || '',
+                          ro: editingReview.caption?.ro || '',
+                          en: e.target.value,
+                        },
+                      })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.1rem' }}>
+                <button type="submit" className={styles.primaryBtn}>
+                  {lang === 'ro' ? 'Salvează recenzia' : 'Опубликовать отзыв'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReviewModalOpen(false)}
+                  className={styles.actionBtn}
+                >
+                  {t.catalog.cancelBtn}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

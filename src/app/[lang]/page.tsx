@@ -1,5 +1,5 @@
 import { getDictionary } from "../dictionaries";
-import { getCatalog, getPortfolio } from "@/lib/db";
+import { getCatalog, getPortfolio, getReviews } from "@/lib/db";
 import { Navigation } from "@/components/Navigation";
 import { Hero } from "@/components/Hero";
 import { Marquee } from "@/components/Marquee";
@@ -7,6 +7,7 @@ import { Divider } from "@/components/Divider";
 import { Services } from "@/components/Services";
 import { PricingCarousel } from "@/components/PricingCarousel";
 import { Gallery } from "@/components/Gallery";
+import { ReviewsSection } from "@/components/ReviewsSection";
 import { Contact } from "@/components/Contact";
 import { Footer } from "@/components/Footer";
 
@@ -18,10 +19,11 @@ export default async function Home({
   params: Promise<{ lang: 'en' | 'ro' | 'ru' }>;
 }) {
   const resolvedParams = await params;
-  const [dict, catalog, portfolio] = await Promise.all([
+  const [dict, catalog, portfolio, reviews] = await Promise.all([
     getDictionary(resolvedParams.lang),
     getCatalog(),
     getPortfolio(),
+    getReviews(),
   ]);
 
   return (
@@ -40,6 +42,7 @@ export default async function Home({
         dict={dict.pricingPage} 
       />
       <Gallery dict={dict.gallery} items={portfolio} lang={resolvedParams.lang} />
+      <ReviewsSection reviews={reviews} lang={resolvedParams.lang} />
       <Contact dict={dict.contact} />
       <Footer dict={dict.footer} />
     </main>
